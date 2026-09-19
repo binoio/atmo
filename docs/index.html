@@ -125,11 +125,10 @@
             padding: 40px;
             border-radius: var(--radius);
             text-align: center;
-            transition: transform 0.3s;
         }
 
-        .feature-card:hover {
-            transform: translateY(-5px);
+        .feature-card a {
+            color: var(--accent);
         }
 
         .feature-card h3 {
@@ -197,6 +196,10 @@
             font-size: 0.9rem;
         }
 
+        footer p {
+            margin: 6px 0;
+        }
+
         footer a {
             color: var(--accent);
             text-decoration: none;
@@ -218,7 +221,7 @@
                 <img src="assets/images/favicon.svg" alt="Atmo Logo" onerror="this.src='https://raw.githubusercontent.com/binoio/atmo/main/docs/assets/images/RemoteHelpIcon.svg'">
                 Atmo
             </a>
-            <a href="https://github.com/binoio/atmo" class="cta" style="background: none; color: var(--accent); padding: 0;">GitHub</a>
+            <a href="https://bino.io" style="color: var(--secondary); text-decoration: none; font-weight: 500;">Bino.io Apps</a>
         </nav>
 
         <header>
@@ -258,7 +261,7 @@
             </div>
             <div class="feature-card">
                 <h3>Python Bridge</h3>
-                <p>Leverages the power of pyatv via an embedded Python 3.11 environment.</p>
+                <p>Leverages the power of <a href="https://github.com/postlund/pyatv">pyatv</a> via embedded Python.</p>
             </div>
         </section>
 
@@ -289,7 +292,7 @@
         <footer>
             <p>&copy; 2026 Michael Bino</p>
             <p>Part of the Binoio Family of Apps</p>
-            <p>Built with Swift and Python. <a href="https://github.com/binoio/atmo">View on GitHub</a></p>
+            <p>Released under the MIT License. <a href="https://github.com/binoio/atmo">View on GitHub</a></p>
         </footer>
     </div>
 </body>
