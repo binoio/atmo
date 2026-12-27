@@ -4,6 +4,26 @@
     <channel>
         <title>Atmo</title>
         <item>
+            <title>1.8.0</title>
+            <pubDate>Sat, 26 Dec 2026 21:52:01 -0500</pubDate>
+            <sparkle:version>1.8.0</sparkle:version>
+            <sparkle:shortVersionString>1.8.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<h2>Atmo 1.8.0</h2>
+<p>Atmo 1.8 adds automatic tvOS keyboard detection and typing support, plus a Back shortcut.</p>
+
+<h3>New</h3>
+<ul>
+  <li><b>Automatic Apple TV Keyboard Mode</b> — detects when tvOS prompts for text input over the Companion protocol and automatically opens and focuses a keyboard input field in both full and mini layouts, syncing edits and clearing text directly to your Apple TV. You can also toggle keyboard input manually anytime with Control-Command-K (<code>⌃⌘K</code>) or the Remote menu</li>
+  <li><b>Back Shortcut</b> — press Control-Command-Escape (<code>⌃⌘⎋</code>) to send Back/Menu to your Apple TV, matching the existing Control-Command remote shortcut pattern</li>
+</ul>
+
+<p>Requires macOS 14 or later.</p>
+]]></description>
+            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.8.0/Atmo-1.8.0.zip" length="60371053" type="application/octet-stream" sparkle:edSignature="zJD+wt0GEhdO4ZX5NAAItMbZR1YCu9qYDtflQe2odrilXRQ1jKzWzWUqF3Lw3Bu8Vqw8RCyqL/Lv3jcGd+GKAQ=="/>
+        </item>
+        <item>
             <title>1.7.1</title>
             <pubDate>Sun, 23 Aug 2026 11:16:18 -0400</pubDate>
             <sparkle:version>1.7.1</sparkle:version>
@@ -36,30 +56,6 @@
 <p>Requires macOS 14 or later.</p>
 ]]></description>
             <enclosure url="https://github.com/binoio/atmo/releases/download/v1.7.0/Atmo-1.7.0.zip" length="69575874" type="application/octet-stream" sparkle:edSignature="jYFiBFuiibsWa282tmDguQF7qXJHSJBpAlaxvfAz8yHGQFVbKkRYvbuIo71EqzmAni9OCaW+NgwZSYM/1Z+4DQ=="/>
-        </item>
-        <item>
-            <title>1.6.0</title>
-            <pubDate>Sat, 15 Aug 2026 08:24:32 -0400</pubDate>
-            <sparkle:version>1.6.0</sparkle:version>
-            <sparkle:shortVersionString>1.6.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<h2>Atmo 1.6.0</h2>
-<p>Atmo 1.6 adds a device Get Info window and smarter install-location detection.</p>
-
-<h3>New</h3>
-<ul>
-  <li><b>Get Info</b> — press Command-I (or choose File &gt; Get Info) to open a window with full details about the selected device: model, IP address, identifiers, pairing status, power state, and per-protocol pairing and credential information. The window updates live as you switch devices</li>
-</ul>
-
-<h3>Improved</h3>
-<ul>
-  <li><b>Install-location check</b> — Atmo no longer asks you to move it to Applications when it is already in /Applications or ~/Applications, including on first launch of a freshly downloaded copy</li>
-</ul>
-
-<p>Requires macOS 14 or later.</p>
-]]></description>
-            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.6.0/Atmo-1.6.0.zip" length="69565231" type="application/octet-stream" sparkle:edSignature="57ipExUNXSpbrZUywe8QnGPfW51coOmJeUTS5o4z+B3W8wBaM0RseUfdq9qOHJGkxa/iin9W6mbV5zjNVUehCQ=="/>
         </item>
         <item>
             <title>1.5.0</title>
