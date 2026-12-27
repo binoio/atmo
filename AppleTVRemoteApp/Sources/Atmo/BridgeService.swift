@@ -6,6 +6,8 @@ protocol BridgeServiceProtocol: Actor {
     func pair(identifier: String, protocolName: String, pin: String?, mock: Bool) async throws -> PairResponse
     func sendCommand(identifier: String, command: String, action: String, mock: Bool) async throws -> CommandResponse
     func power(identifier: String, action: String, mock: Bool) async throws -> PowerResponse
+    func keyboard(identifier: String, action: KeyboardAction, text: String?, mock: Bool) async throws -> KeyboardResponse
+    func sessionEvents() async -> AsyncStream<SessionEvent>
     func unpair(identifier: String, protocolName: String, mock: Bool) async throws -> UnpairResponse
     func clearStorage(mock: Bool) async throws -> ClearStorageResponse
     func cancelPair(identifier: String, protocolName: String) async
@@ -266,14 +268,57 @@ struct PowerResponse: Codable {
     }
 }
 
-private struct SessionMessage: Decodable {
+enum KeyboardFocusState: String, Codable, Equatable, Sendable {
+    case unknown
+    case unfocused
+    case focused
+
+    init(rawState: String?) {
+        let normalized = rawState?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if normalized == "focused" || normalized.hasSuffix(".focused") {
+            self = .focused
+        } else if normalized == "unfocused" || normalized.hasSuffix(".unfocused") {
+            self = .unfocused
+        } else {
+            self = .unknown
+        }
+    }
+}
+
+enum KeyboardAction: String, Codable, Sendable {
+    case get
+    case set
+    case append
+    case clear
+    case focusState = "focus_state"
+    case simulateFocus = "simulate_focus"
+}
+
+struct KeyboardResponse: Codable, Equatable, Sendable {
     let status: String
+    let identifier: String?
+    let action: String
+    let text: String?
+    let state: KeyboardFocusState?
+    let mock: Bool?
+}
+
+enum SessionEvent: Equatable, Sendable {
+    case keyboardFocusChanged(identifier: String, state: KeyboardFocusState)
+}
+
+private struct SessionMessage: Decodable {
+    let status: String?
     let type: String?
+    let event: String?
     let identifier: String?
     let command: String?
     let action: String?
     let power: String?
     let powerState: String?
+    let text: String?
+    let state: String?
+    let keyboardFocusState: String?
     let error: String?
     let message: String?
     let fatal: Bool?
@@ -283,11 +328,15 @@ private struct SessionMessage: Decodable {
     enum CodingKeys: String, CodingKey {
         case status
         case type
+        case event
         case identifier
         case command
         case action
         case power
         case powerState = "power_state"
+        case text
+        case state
+        case keyboardFocusState = "keyboard_focus_state"
         case error
         case message
         case fatal
@@ -365,7 +414,10 @@ private final class CommandSession: @unchecked Sendable {
     let stdoutPipe: Pipe
     let stderrPipe: Pipe
     var stdoutBuffer = Data()
+    var pendingResponseLines: [Data] = []
     var waitingContinuation: CheckedContinuation<Data, Error>?
+    var isRequestInFlight = false
+    var requestWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(process: any BridgeProcess, stdinPipe: Pipe, stdoutPipe: Pipe, stderrPipe: Pipe) {
         self.process = process
@@ -385,6 +437,11 @@ private final class CommandSession: @unchecked Sendable {
         return Data(line)
     }
 
+    func nextResponseLine() -> Data? {
+        guard !pendingResponseLines.isEmpty else { return nil }
+        return pendingResponseLines.removeFirst()
+    }
+
     func finish(with error: Error?) {
         if let continuation = waitingContinuation {
             waitingContinuation = nil
@@ -393,6 +450,12 @@ private final class CommandSession: @unchecked Sendable {
             } else {
                 continuation.resume(throwing: BridgeError(message: "Command session closed"))
             }
+        }
+        isRequestInFlight = false
+        let waiters = requestWaiters
+        requestWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume()
         }
     }
 
@@ -412,6 +475,7 @@ actor BridgeService: BridgeServiceProtocol {
     private let logger = Logger(subsystem: "io.bino.atmo", category: "BridgeService")
     private var interactivePairingSessions: [PairingKey: InteractivePairSession] = [:]
     private var commandSessions: [CommandSessionKey: CommandSession] = [:]
+    private var sessionEventContinuations: [UUID: AsyncStream<SessionEvent>.Continuation] = [:]
 
     init(
         pythonExecutable: URL? = nil,
@@ -627,7 +691,7 @@ actor BridgeService: BridgeServiceProtocol {
         }
 
         return CommandResponse(
-            status: message.status,
+            status: message.status ?? "ok",
             identifier: message.identifier ?? identifier,
             command: message.command ?? command,
             action: message.action ?? action,
@@ -653,11 +717,65 @@ actor BridgeService: BridgeServiceProtocol {
         }
 
         return PowerResponse(
-            status: message.status,
+            status: message.status ?? "ok",
             identifier: message.identifier ?? identifier,
             power: message.power,
             powerState: message.powerState
         )
+    }
+
+    func keyboard(identifier: String, action: KeyboardAction, text: String? = nil, mock: Bool = false) async throws -> KeyboardResponse {
+        let key = CommandSessionKey(identifier: identifier, mock: mock)
+        let session = try await ensureCommandSession(for: key, identifier: identifier)
+
+        debugLog("keyboard request action=\(action.rawValue) target=\(identifier) mock=\(mock)")
+        var payload: [String: Any] = [
+            "type": "keyboard",
+            "action": action.rawValue,
+        ]
+        if let text {
+            if action == .simulateFocus {
+                payload["state"] = text
+            } else {
+                payload["text"] = text
+            }
+        }
+
+        let message = try await sendSessionPayload(payload, for: key, using: session)
+
+        guard message.status == "ok" else {
+            let errorMessage = message.error ?? message.message ?? "Keyboard command failed"
+            throw BridgeError(message: errorMessage)
+        }
+
+        return KeyboardResponse(
+            status: message.status ?? "ok",
+            identifier: message.identifier ?? identifier,
+            action: message.action ?? action.rawValue,
+            text: message.text,
+            state: message.state.map { KeyboardFocusState(rawState: $0) },
+            mock: message.mock
+        )
+    }
+
+    func sessionEvents() async -> AsyncStream<SessionEvent> {
+        let id = UUID()
+        return AsyncStream { continuation in
+            sessionEventContinuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeSessionEventContinuation(id) }
+            }
+        }
+    }
+
+    private func removeSessionEventContinuation(_ id: UUID) {
+        sessionEventContinuations.removeValue(forKey: id)
+    }
+
+    private func emitSessionEvent(_ event: SessionEvent) {
+        for continuation in sessionEventContinuations.values {
+            continuation.yield(event)
+        }
     }
 
     func unpair(identifier: String, protocolName: String, mock: Bool = false) async throws -> UnpairResponse {
@@ -753,11 +871,38 @@ actor BridgeService: BridgeServiceProtocol {
             throw BridgeError(message: errorText)
         }
 
+        if let initialFocus = readyMessage.keyboardFocusState {
+            let focusState = KeyboardFocusState(rawState: initialFocus)
+            emitSessionEvent(.keyboardFocusChanged(identifier: key.identifier, state: focusState))
+        }
+
         return session
     }
 
+    private func acquireSessionTurn(for session: CommandSession) async {
+        if !session.isRequestInFlight {
+            session.isRequestInFlight = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            session.requestWaiters.append(continuation)
+        }
+    }
+
+    private func releaseSessionTurn(for session: CommandSession) {
+        if !session.requestWaiters.isEmpty {
+            let next = session.requestWaiters.removeFirst()
+            next.resume()
+        } else {
+            session.isRequestInFlight = false
+        }
+    }
+
     private func sendSessionPayload(_ payload: [String: Any], for key: CommandSessionKey, using session: CommandSession) async throws -> SessionMessage {
-        guard session.process.isRunning else {
+        await acquireSessionTurn(for: session)
+        defer { releaseSessionTurn(for: session) }
+
+        guard commandSessions[key] === session, session.process.isRunning else {
             closeCommandSession(for: key, reason: "session not running")
             throw BridgeError(message: "Command session not running")
         }
@@ -798,7 +943,7 @@ actor BridgeService: BridgeServiceProtocol {
             throw BridgeError(message: "No active session")
         }
 
-        if let line = session.nextBufferedLine() {
+        if let line = session.nextResponseLine() {
             return line
         }
 
@@ -823,10 +968,30 @@ actor BridgeService: BridgeServiceProtocol {
 
         session.stdoutBuffer.append(data)
 
-        if let continuation = session.waitingContinuation,
-           let line = session.nextBufferedLine() {
-            session.waitingContinuation = nil
-            continuation.resume(returning: line)
+        while let line = session.nextBufferedLine() {
+            if let decoded = try? JSONDecoder().decode(SessionMessage.self, from: line),
+               decoded.type == "event" {
+                handleSessionEventMessage(decoded, for: key)
+                continue
+            }
+
+            if let continuation = session.waitingContinuation {
+                session.waitingContinuation = nil
+                continuation.resume(returning: line)
+            } else {
+                session.pendingResponseLines.append(line)
+            }
+        }
+    }
+
+    private func handleSessionEventMessage(_ message: SessionMessage, for key: CommandSessionKey) {
+        switch message.event {
+        case "keyboard_focus":
+            let focusState = KeyboardFocusState(rawState: message.state)
+            debugLog("keyboard focus event for \(key.identifier): \(focusState.rawValue)")
+            emitSessionEvent(.keyboardFocusChanged(identifier: key.identifier, state: focusState))
+        default:
+            debugLog("ignoring unknown session event: \(message.event ?? "<nil>")")
         }
     }
 
@@ -860,6 +1025,7 @@ actor BridgeService: BridgeServiceProtocol {
         } else {
             session.finish(with: nil)
         }
+        emitSessionEvent(.keyboardFocusChanged(identifier: key.identifier, state: .unfocused))
     }
 
     private func closeCommandSession(for key: CommandSessionKey, reason: String? = nil) {
@@ -888,6 +1054,7 @@ actor BridgeService: BridgeServiceProtocol {
         }
 
         session.closePipes()
+        emitSessionEvent(.keyboardFocusChanged(identifier: key.identifier, state: .unfocused))
         Task.detached { session.process.waitUntilExit() }
     }
 

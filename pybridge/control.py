@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 from pyatv import connect, interface
 from pyatv import exceptions as pyatv_exceptions
-from pyatv.const import DeviceState, InputAction, PowerState, Protocol
+from pyatv.const import DeviceState, InputAction, KeyboardFocusState, PowerState, Protocol
 PYATV_ERROR = getattr(
     pyatv_exceptions,
     "PyatvError",
@@ -239,7 +239,12 @@ def _apply_protocol_takeover(
 
     if target_proto is not None:
         with contextlib.suppress(Exception):
-            takeover_fn(target_proto, interface.RemoteControl, interface.Power)
+            takeover_fn(
+                target_proto,
+                interface.RemoteControl,
+                interface.Power,
+                interface.Keyboard,
+            )
 
 
 def _parse_action(name: str) -> InputAction:
@@ -361,6 +366,44 @@ async def _fallback_play_pause(atv: AppleTV, original_exc: Exception) -> None:
         raise ControlError(str(exc)) from exc
 
 
+class _SessionKeyboardListener(interface.KeyboardListener):
+    """Forwards tvOS virtual keyboard focus updates to the session stdout stream."""
+
+    def focusstate_update(
+        self,
+        old_state: KeyboardFocusState,
+        new_state: KeyboardFocusState,
+    ) -> None:
+        _emit_session_payload(
+            {
+                "type": "event",
+                "event": "keyboard_focus",
+                "state": _normalize_keyboard_focus_state(new_state),
+            }
+        )
+
+
+def _normalize_keyboard_focus_state(state: Any) -> str:
+    if isinstance(state, KeyboardFocusState):
+        return state.name.lower()
+    raw = str(getattr(state, "name", state)).strip().lower()
+    if raw.endswith(".focused") or raw == "focused":
+        return "focused"
+    if raw.endswith(".unfocused") or raw == "unfocused":
+        return "unfocused"
+    return "unknown"
+
+
+def _safe_keyboard_focus_state(atv: Any) -> str:
+    keyboard = getattr(atv, "keyboard", None)
+    if keyboard is None:
+        return "unknown"
+    try:
+        return _normalize_keyboard_focus_state(keyboard.text_focus_state)
+    except Exception:
+        return "unknown"
+
+
 async def run_command_session(options: SessionOptions) -> int:
     """Maintain a persistent connection for command and power handling."""
 
@@ -396,17 +439,26 @@ async def run_command_session(options: SessionOptions) -> int:
         _emit_session_payload({"status": "error", "error": str(exc), "fatal": True})
         return 2
 
+    keyboard = getattr(atv, "keyboard", None)
+    if keyboard is not None:
+        with contextlib.suppress(Exception):
+            keyboard.listener = _SessionKeyboardListener()
+
     _emit_session_payload(
         {
             "status": "ready",
             "identifier": config.identifier,
             "name": getattr(config, "name", None),
+            "keyboard_focus_state": _safe_keyboard_focus_state(atv),
         }
     )
 
     try:
         graceful = await _session_loop(atv)
     finally:
+        if keyboard is not None:
+            with contextlib.suppress(Exception):
+                keyboard.listener = None
         atv.close()
 
     return 0 if graceful else 1
@@ -438,6 +490,8 @@ async def _session_loop(atv: AppleTV) -> bool:
                 should_continue = await _session_handle_command(atv, payload)
             elif msg_type == "power":
                 should_continue = await _session_handle_power(atv, payload)
+            elif msg_type == "keyboard":
+                should_continue = await _session_handle_keyboard(atv, payload)
             elif msg_type == "close":
                 _emit_session_payload({"status": "closing"})
                 break
@@ -544,6 +598,72 @@ async def _session_handle_power(atv: AppleTV, payload: dict) -> bool:
     return True
 
 
+async def _session_handle_keyboard(atv: AppleTV, payload: dict) -> bool:
+    action = payload.get("action")
+    if not action:
+        _emit_session_payload({"status": "error", "type": "keyboard", "error": "missing action"})
+        return True
+
+    lower_action = str(action).lower()
+    keyboard = getattr(atv, "keyboard", None)
+    if keyboard is None:
+        _emit_session_payload(
+            {
+                "status": "error",
+                "type": "keyboard",
+                "action": lower_action,
+                "error": "keyboard interface not supported",
+            }
+        )
+        return True
+
+    try:
+        if lower_action == "get":
+            text = await keyboard.text_get()
+            result: dict[str, Any] = {"text": "" if text is None else str(text)}
+        elif lower_action == "set":
+            text = str(payload.get("text", ""))
+            await keyboard.text_set(text)
+            result = {"text": text}
+        elif lower_action == "append":
+            text = str(payload.get("text", ""))
+            await keyboard.text_append(text)
+            result = {"text": text}
+        elif lower_action == "clear":
+            await keyboard.text_clear()
+            result = {"text": ""}
+        elif lower_action == "focus_state":
+            result = {"state": _safe_keyboard_focus_state(atv)}
+        else:
+            raise ControlError(f"unknown keyboard action: {action}")
+    except (ControlError, pyatv_exceptions.NotSupportedError) as exc:
+        _emit_session_payload(
+            {
+                "status": "error",
+                "type": "keyboard",
+                "action": lower_action,
+                "error": str(exc),
+            }
+        )
+        return True
+    except PYATV_ERROR as exc:  # pragma: no cover - defensive
+        _emit_session_payload(
+            {
+                "status": "error",
+                "type": "keyboard",
+                "action": lower_action,
+                "error": str(exc),
+                "fatal": True,
+            }
+        )
+        return False
+
+    response: dict[str, Any] = {"status": "ok", "type": "keyboard", "action": lower_action}
+    response.update(result)
+    _emit_session_payload(response)
+    return True
+
+
 async def _resolve_power_state(atv: Any, power: Any = None) -> Any:
     """Return current power state safely without triggering concurrent Companion reads or hanging."""
 
@@ -576,11 +696,14 @@ async def _resolve_power_state(atv: Any, power: Any = None) -> Any:
 async def _run_mock_session(options: SessionOptions) -> None:
     loop = asyncio.get_running_loop()
     power_state = "on"
+    mock_text = ""
+    mock_focus_state = "unfocused"
 
     _emit_session_payload(
         {
             "status": "ready",
             "identifier": options.identifier,
+            "keyboard_focus_state": mock_focus_state,
             "mock": True,
         }
     )
@@ -626,6 +749,90 @@ async def _run_mock_session(options: SessionOptions) -> None:
             result = {"status": "ok", "type": "power"}
             result.update(response)
             _emit_session_payload(result)
+        elif msg_type == "keyboard":
+            action = str(payload.get("action", "")).lower()
+            if action == "get":
+                _emit_session_payload(
+                    {
+                        "status": "ok",
+                        "type": "keyboard",
+                        "action": "get",
+                        "text": mock_text,
+                        "mock": True,
+                    }
+                )
+            elif action == "set":
+                mock_text = str(payload.get("text", ""))
+                _emit_session_payload(
+                    {
+                        "status": "ok",
+                        "type": "keyboard",
+                        "action": "set",
+                        "text": mock_text,
+                        "mock": True,
+                    }
+                )
+            elif action == "append":
+                mock_text += str(payload.get("text", ""))
+                _emit_session_payload(
+                    {
+                        "status": "ok",
+                        "type": "keyboard",
+                        "action": "append",
+                        "text": mock_text,
+                        "mock": True,
+                    }
+                )
+            elif action == "clear":
+                mock_text = ""
+                _emit_session_payload(
+                    {
+                        "status": "ok",
+                        "type": "keyboard",
+                        "action": "clear",
+                        "text": "",
+                        "mock": True,
+                    }
+                )
+            elif action == "focus_state":
+                _emit_session_payload(
+                    {
+                        "status": "ok",
+                        "type": "keyboard",
+                        "action": "focus_state",
+                        "state": mock_focus_state,
+                        "mock": True,
+                    }
+                )
+            elif action == "simulate_focus":
+                mock_focus_state = _normalize_keyboard_focus_state(payload.get("state", "unfocused"))
+                _emit_session_payload(
+                    {
+                        "type": "event",
+                        "event": "keyboard_focus",
+                        "state": mock_focus_state,
+                        "mock": True,
+                    }
+                )
+                _emit_session_payload(
+                    {
+                        "status": "ok",
+                        "type": "keyboard",
+                        "action": "simulate_focus",
+                        "state": mock_focus_state,
+                        "mock": True,
+                    }
+                )
+            else:
+                _emit_session_payload(
+                    {
+                        "status": "error",
+                        "type": "keyboard",
+                        "action": action,
+                        "error": f"unknown keyboard action: {action}",
+                        "mock": True,
+                    }
+                )
         elif msg_type == "close":
             _emit_session_payload({"status": "closing", "mock": True})
             break

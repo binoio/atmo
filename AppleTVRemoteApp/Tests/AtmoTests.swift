@@ -15,6 +15,9 @@ actor MockBridgeService: BridgeServiceProtocol {
     private var unpairCalls: [(String, String, Bool)] = []
     private var clearStorageResponses: [ClearStorageResponse] = []
     private var clearStorageCalls: Int = 0
+    private var keyboardCalls: [(String, KeyboardAction, String?, Bool)] = []
+    private var keyboardTextStore: String = ""
+    private var sessionEventContinuations: [UUID: AsyncStream<SessionEvent>.Continuation] = [:]
 
     func setScanResult(_ result: [BridgeDevice]) {
         scanResult = result
@@ -50,6 +53,20 @@ actor MockBridgeService: BridgeServiceProtocol {
 
     func clearStorageCallCount() -> Int {
         clearStorageCalls
+    }
+
+    func keyboardCallsSnapshot() -> [(String, KeyboardAction, String?, Bool)] {
+        keyboardCalls
+    }
+
+    func setKeyboardTextStore(_ text: String) {
+        keyboardTextStore = text
+    }
+
+    func emitSessionEvent(_ event: SessionEvent) {
+        for continuation in sessionEventContinuations.values {
+            continuation.yield(event)
+        }
     }
 
 
@@ -91,6 +108,43 @@ actor MockBridgeService: BridgeServiceProtocol {
             return response
         }
         return PowerResponse(status: "ok", identifier: identifier, power: action, powerState: nil)
+    }
+
+    func keyboard(identifier: String, action: KeyboardAction, text: String?, mock: Bool) async throws -> KeyboardResponse {
+        keyboardCalls.append((identifier, action, text, mock))
+        switch action {
+        case .get:
+            return KeyboardResponse(status: "ok", identifier: identifier, action: action.rawValue, text: keyboardTextStore, state: nil, mock: mock)
+        case .set:
+            keyboardTextStore = text ?? ""
+            return KeyboardResponse(status: "ok", identifier: identifier, action: action.rawValue, text: keyboardTextStore, state: nil, mock: mock)
+        case .append:
+            keyboardTextStore += text ?? ""
+            return KeyboardResponse(status: "ok", identifier: identifier, action: action.rawValue, text: keyboardTextStore, state: nil, mock: mock)
+        case .clear:
+            keyboardTextStore = ""
+            return KeyboardResponse(status: "ok", identifier: identifier, action: action.rawValue, text: "", state: nil, mock: mock)
+        case .focusState:
+            return KeyboardResponse(status: "ok", identifier: identifier, action: action.rawValue, text: nil, state: .unfocused, mock: mock)
+        case .simulateFocus:
+            let state = KeyboardFocusState(rawState: text)
+            emitSessionEvent(.keyboardFocusChanged(identifier: identifier, state: state))
+            return KeyboardResponse(status: "ok", identifier: identifier, action: action.rawValue, text: nil, state: state, mock: mock)
+        }
+    }
+
+    func sessionEvents() async -> AsyncStream<SessionEvent> {
+        let id = UUID()
+        return AsyncStream { continuation in
+            sessionEventContinuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeSessionEventContinuation(id) }
+            }
+        }
+    }
+
+    private func removeSessionEventContinuation(_ id: UUID) {
+        sessionEventContinuations.removeValue(forKey: id)
     }
 
     func unpair(identifier: String, protocolName: String, mock: Bool) async throws -> UnpairResponse {
@@ -1465,5 +1519,127 @@ final class AppLocationCheckTests: XCTestCase {
 
     func testUntranslocatedBundleURLIsNilForOrdinaryPath() {
         XCTAssertNil(AppLocationCheck.untranslocatedBundleURL(for: URL(fileURLWithPath: "/Applications/Atmo.app")))
+    }
+}
+
+final class KeyboardModeTests: XCTestCase {
+    private func makePairedDevice(id: String = "atv-1", name: String = "Living Room") -> BridgeDevice {
+        BridgeDevice(
+            id: id,
+            name: name,
+            address: "10.0.0.10",
+            model: "AppleTV14,1",
+            deepSleep: false,
+            identifiers: [id],
+            protocols: [
+                BridgeProtocol(
+                    protocolName: "Companion",
+                    identifier: id,
+                    port: 49153,
+                    requiresPassword: false,
+                    pairing: "mandatory",
+                    credentialsPresent: true,
+                    passwordPresent: false,
+                    enabled: true
+                )
+            ],
+            mainIdentifier: id
+        )
+    }
+
+    @MainActor
+    func testKeyboardFocusEventActivatesAndDeactivatesKeyboardMode() async throws {
+        let mockService = MockBridgeService()
+        await mockService.setKeyboardTextStore("existing query")
+        let device = makePairedDevice()
+
+        let viewModel = BridgeViewModel(service: mockService)
+        viewModel.keyboardSyncDebounceNanoseconds = 0
+        viewModel.devices = [device]
+        viewModel.selectDevice(device)
+
+        // Allow the session event subscription task to attach.
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        await mockService.emitSessionEvent(.keyboardFocusChanged(identifier: device.id, state: .focused))
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(viewModel.keyboardFocusState, .focused)
+        XCTAssertTrue(viewModel.isKeyboardModeActive)
+        XCTAssertEqual(viewModel.keyboardText, "existing query")
+
+        await mockService.emitSessionEvent(.keyboardFocusChanged(identifier: device.id, state: .unfocused))
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(viewModel.keyboardFocusState, .unfocused)
+        XCTAssertFalse(viewModel.isKeyboardModeActive)
+        XCTAssertEqual(viewModel.keyboardText, "")
+    }
+
+    @MainActor
+    func testKeyboardFocusEventForOtherDeviceIsIgnored() async throws {
+        let mockService = MockBridgeService()
+        let device = makePairedDevice(id: "atv-1")
+
+        let viewModel = BridgeViewModel(service: mockService)
+        viewModel.devices = [device]
+        viewModel.selectDevice(device)
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        await mockService.emitSessionEvent(.keyboardFocusChanged(identifier: "other-atv", state: .focused))
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(viewModel.keyboardFocusState, .unknown)
+        XCTAssertFalse(viewModel.isKeyboardModeActive)
+    }
+
+    @MainActor
+    func testUpdateAndClearKeyboardTextSyncsToBridge() async throws {
+        let mockService = MockBridgeService()
+        let device = makePairedDevice()
+
+        let viewModel = BridgeViewModel(service: mockService)
+        viewModel.keyboardSyncDebounceNanoseconds = 10_000_000
+        viewModel.devices = [device]
+        viewModel.selectDevice(device)
+
+        viewModel.updateKeyboardText("severance")
+        try await Task.sleep(nanoseconds: 60_000_000)
+
+        let callsAfterType = await mockService.keyboardCallsSnapshot()
+        XCTAssertTrue(callsAfterType.contains { $0.0 == device.id && $0.1 == .set && $0.2 == "severance" })
+
+        viewModel.clearKeyboardText()
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(viewModel.keyboardText, "")
+        let callsAfterClear = await mockService.keyboardCallsSnapshot()
+        XCTAssertTrue(callsAfterClear.contains { $0.0 == device.id && $0.1 == .clear })
+    }
+
+    @MainActor
+    func testManualKeyboardModeStaysOpenOnUnfocusedEvent() async throws {
+        let mockService = MockBridgeService()
+        let device = makePairedDevice()
+
+        let viewModel = BridgeViewModel(service: mockService)
+        viewModel.devices = [device]
+        viewModel.selectDevice(device)
+
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        viewModel.toggleManualKeyboardMode()
+        XCTAssertTrue(viewModel.isKeyboardModeActive)
+        XCTAssertTrue(viewModel.isManualKeyboardMode)
+
+        await mockService.emitSessionEvent(.keyboardFocusChanged(identifier: device.id, state: .unfocused))
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertTrue(viewModel.isKeyboardModeActive)
+
+        viewModel.toggleManualKeyboardMode()
+        XCTAssertFalse(viewModel.isKeyboardModeActive)
+        XCTAssertFalse(viewModel.isManualKeyboardMode)
     }
 }

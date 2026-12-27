@@ -7,6 +7,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var pinInput: String = ""
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @FocusState private var isKeyboardFieldFocused: Bool
     // Prevent sending a SingleTap after we've already dispatched a Hold for Home.
     @State private var homeHoldTriggered = false
     // Disclosure group states
@@ -61,6 +62,9 @@ struct ContentView: View {
         }
         .onChange(of: viewModel.sidebarVisible) { visible in
             columnVisibility = visible ? .all : .detailOnly
+        }
+        .onChange(of: viewModel.isKeyboardModeActive) { active in
+            isKeyboardFieldFocused = active
         }
         .sheet(isPresented: $viewModel.showPinPrompt) {
             VStack(spacing: 16) {
@@ -240,6 +244,7 @@ struct ContentView: View {
         ScrollView {
             VStack(spacing: 16) {
                 permissionBanner
+                keyboardPanel
                 commandGrid
                 powerPanel
                 statusBanner
@@ -251,8 +256,122 @@ struct ContentView: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
+    @ViewBuilder
+    private var keyboardPanel: some View {
+        if viewModel.isKeyboardModeActive {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "keyboard")
+                        .foregroundStyle(Color.accentColor)
+                    Text("Apple TV Keyboard")
+                        .font(.headline)
+                    if viewModel.keyboardFocusState == .focused {
+                        Text("Active")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.18))
+                            .foregroundStyle(Color.accentColor)
+                            .clipShape(Capsule())
+                    }
+                    Spacer()
+                    if viewModel.isKeyboardSyncing {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Button {
+                        viewModel.toggleManualKeyboardMode()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss Keyboard Mode")
+                }
+
+                TextField(
+                    "Type text for Apple TV…",
+                    text: Binding(
+                        get: { viewModel.keyboardText },
+                        set: { viewModel.updateKeyboardText($0) }
+                    )
+                )
+                .textFieldStyle(.roundedBorder)
+                .focused($isKeyboardFieldFocused)
+                .onSubmit {
+                    Task { await viewModel.syncKeyboardTextNow() }
+                }
+                .accessibilityLabel("Apple TV Keyboard Input")
+
+                HStack(spacing: 8) {
+                    Button("Send") {
+                        Task { await viewModel.syncKeyboardTextNow() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+
+                    Button("Clear") {
+                        viewModel.clearKeyboardText()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(viewModel.keyboardText.isEmpty)
+
+                    Spacer()
+                }
+            }
+            .padding(12)
+            .background(Color.accentColor.opacity(0.08))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color.accentColor.opacity(0.45), lineWidth: 1)
+            )
+            .cornerRadius(10)
+        } else if viewModel.areControlsEnabled {
+            HStack {
+                Spacer()
+                Button {
+                    viewModel.toggleManualKeyboardMode()
+                } label: {
+                    Label("Keyboard Input", systemImage: "keyboard")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .keyboardShortcut("k", modifiers: [.control, .command])
+                .accessibilityLabel("Open Keyboard Input")
+                Spacer()
+            }
+        }
+    }
+
     private var miniContent: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 12) {
+            if viewModel.isKeyboardModeActive {
+                HStack(spacing: 4) {
+                    TextField(
+                        "Type…",
+                        text: Binding(
+                            get: { viewModel.keyboardText },
+                            set: { viewModel.updateKeyboardText($0) }
+                        )
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .focused($isKeyboardFieldFocused)
+                    .onSubmit {
+                        Task { await viewModel.syncKeyboardTextNow() }
+                    }
+
+                    Button {
+                        viewModel.toggleManualKeyboardMode()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss Keyboard Mode")
+                }
+            }
             miniCommandGrid
             miniPowerPanel
         }
@@ -796,6 +915,14 @@ private actor PreviewBridgeService: BridgeServiceProtocol {
 
     func power(identifier: String, action: String, mock: Bool) async throws -> PowerResponse {
         PowerResponse(status: "ok", identifier: identifier, power: action, powerState: action == "status" ? "on" : nil)
+    }
+
+    func keyboard(identifier: String, action: KeyboardAction, text: String?, mock: Bool) async throws -> KeyboardResponse {
+        KeyboardResponse(status: "ok", identifier: identifier, action: action.rawValue, text: text ?? "", state: .focused, mock: mock)
+    }
+
+    func sessionEvents() async -> AsyncStream<SessionEvent> {
+        AsyncStream { _ in }
     }
 
     func unpair(identifier: String, protocolName: String, mock: Bool) async throws -> UnpairResponse {

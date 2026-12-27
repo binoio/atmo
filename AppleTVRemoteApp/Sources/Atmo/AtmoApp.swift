@@ -84,6 +84,9 @@ struct AtmoApp: App {
                 Button("Select") { bridge.sendCommand("select") }
                     .keyboardShortcut(.return, modifiers: [.control, .command])
                     .disabled(!bridge.areControlsEnabled)
+                Button("Back") { bridge.sendCommand("menu") }
+                    .keyboardShortcut(.escape, modifiers: [.control, .command])
+                    .disabled(!bridge.areControlsEnabled)
                 Button("Menu") { bridge.sendCommand("menu") }
                     .keyboardShortcut("m", modifiers: [.control, .command])
                     .disabled(!bridge.areControlsEnabled)
@@ -93,6 +96,12 @@ struct AtmoApp: App {
                 Button("Play/Pause") { bridge.sendCommand("play_pause") }
                     .keyboardShortcut("p", modifiers: [.control, .command])
                     .disabled(!bridge.areControlsEnabled)
+                Divider()
+                Button(bridge.isKeyboardModeActive ? "Hide Keyboard Input" : "Keyboard Input") {
+                    bridge.toggleManualKeyboardMode()
+                }
+                .keyboardShortcut("k", modifiers: [.control, .command])
+                .disabled(!bridge.areControlsEnabled)
                 Divider()
                 Button("Volume Up") { bridge.sendCommand("volume_up") }
                     .keyboardShortcut("=", modifiers: [.control, .command])

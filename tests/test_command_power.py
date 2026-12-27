@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 from typing import Optional
 
 from pyatv import exceptions as pyatv_exceptions
-from pyatv.const import DeviceState, InputAction, PowerState, Protocol
+from pyatv.const import DeviceState, InputAction, KeyboardFocusState, PowerState, Protocol
 
 from pybridge import cli
 
@@ -123,12 +123,46 @@ class FakeMetadata:
         return _FakePlaying(self.state)
 
 
+class FakeKeyboard:
+    def __init__(self, initial_state: KeyboardFocusState = KeyboardFocusState.Unfocused) -> None:
+        self.text = ""
+        self.text_focus_state = initial_state
+        self.listener = None
+        self.calls: list[tuple[str, Optional[str]]] = []
+        self.side_effect: Optional[Exception] = None
+
+    async def text_get(self) -> Optional[str]:
+        if self.side_effect is not None:
+            raise self.side_effect
+        self.calls.append(("get", None))
+        return self.text
+
+    async def text_set(self, text: str) -> None:
+        if self.side_effect is not None:
+            raise self.side_effect
+        self.calls.append(("set", text))
+        self.text = text
+
+    async def text_append(self, text: str) -> None:
+        if self.side_effect is not None:
+            raise self.side_effect
+        self.calls.append(("append", text))
+        self.text += text
+
+    async def text_clear(self) -> None:
+        if self.side_effect is not None:
+            raise self.side_effect
+        self.calls.append(("clear", None))
+        self.text = ""
+
+
 class FakeAppleTV:
     def __init__(self, power: FakePower | None = None):
         self.remote_control = FakeRemote()
         self.power = power or FakePower()
         self.metadata = FakeMetadata()
         self.audio = FakeAudio()
+        self.keyboard = FakeKeyboard()
         self.closed = False
 
     def close(self) -> None:
@@ -483,6 +517,7 @@ class CommandPowerTests(unittest.TestCase):
         self.assertEqual(len(mock_atv.takeover_calls), 1)
         self.assertEqual(mock_atv.takeover_calls[0][0], Protocol.Companion)
         self.assertIn(interface.RemoteControl, mock_atv.takeover_calls[0][1])
+        self.assertIn(interface.Keyboard, mock_atv.takeover_calls[0][1])
 
     def test_apply_protocol_takeover_uses_requested_protocol(self) -> None:
         class MockAppleTV:
@@ -529,6 +564,126 @@ class CommandPowerTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         payload = json.loads(stdout.getvalue())
         self.assertEqual(payload["status"], "ok")
+
+    def test_session_keyboard_commands_and_focus_listener(self) -> None:
+        self.apple_tv.keyboard.text_focus_state = KeyboardFocusState.Focused
+        self.apple_tv.keyboard.text = "hello"
+
+        original_set = self.apple_tv.keyboard.text_set
+
+        async def set_and_unfocus(text: str) -> None:
+            await original_set(text)
+            if self.apple_tv.keyboard.listener is not None:
+                self.apple_tv.keyboard.listener.focusstate_update(
+                    KeyboardFocusState.Focused,
+                    KeyboardFocusState.Unfocused,
+                )
+
+        self.apple_tv.keyboard.text_set = set_and_unfocus  # type: ignore[method-assign]
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(self.scan_patch)
+            stack.enter_context(self.storage_patch)
+            stack.enter_context(self.connect_patch)
+
+            commands = "\n".join(
+                [
+                    json.dumps({"type": "keyboard", "action": "get"}),
+                    json.dumps({"type": "keyboard", "action": "set", "text": "world"}),
+                    json.dumps({"type": "keyboard", "action": "append", "text": "!"}),
+                    json.dumps({"type": "keyboard", "action": "clear"}),
+                    json.dumps({"type": "keyboard", "action": "focus_state"}),
+                    json.dumps({"type": "close"}),
+                    "",
+                ]
+            )
+
+            stdin_buffer = io.StringIO(commands)
+            stdout = io.StringIO()
+            with patch("sys.stdin", stdin_buffer), contextlib.redirect_stdout(stdout):
+                exit_code = cli.main(["session", "--identifier", "Living Room"])
+
+        self.assertEqual(exit_code, 0)
+        self.assertIsNone(self.apple_tv.keyboard.listener)
+        self.assertTrue(self.apple_tv.closed)
+
+        messages = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual(messages[0]["status"], "ready")
+        self.assertEqual(messages[0]["keyboard_focus_state"], "focused")
+        self.assertEqual(messages[1], {"status": "ok", "type": "keyboard", "action": "get", "text": "hello"})
+
+        focus_events = [m for m in messages if m.get("type") == "event"]
+        self.assertEqual(
+            focus_events,
+            [{"type": "event", "event": "keyboard_focus", "state": "unfocused"}],
+        )
+
+        ok_messages = [m for m in messages if m.get("type") == "keyboard"]
+        self.assertEqual(ok_messages[1]["text"], "world")
+        self.assertEqual(ok_messages[2]["text"], "!")
+        self.assertEqual(ok_messages[3]["text"], "")
+        self.assertEqual(ok_messages[4]["state"], "focused")
+
+    def test_session_keyboard_not_supported_is_non_fatal(self) -> None:
+        self.apple_tv.keyboard.side_effect = pyatv_exceptions.NotSupportedError(
+            "keyboard unavailable"
+        )
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(self.scan_patch)
+            stack.enter_context(self.storage_patch)
+            stack.enter_context(self.connect_patch)
+
+            commands = "\n".join(
+                [
+                    json.dumps({"type": "keyboard", "action": "set", "text": "abc"}),
+                    json.dumps({"type": "command", "command": "up"}),
+                    json.dumps({"type": "close"}),
+                    "",
+                ]
+            )
+
+            stdin_buffer = io.StringIO(commands)
+            stdout = io.StringIO()
+            with patch("sys.stdin", stdin_buffer), contextlib.redirect_stdout(stdout):
+                exit_code = cli.main(["session", "--identifier", "Living Room"])
+
+        self.assertEqual(exit_code, 0)
+        messages = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual(messages[1]["status"], "error")
+        self.assertNotIn("fatal", messages[1])
+        self.assertEqual(messages[2]["status"], "ok")
+        self.assertEqual(messages[2]["command"], "up")
+
+    def test_mock_session_keyboard_and_simulated_focus_event(self) -> None:
+        commands = "\n".join(
+            [
+                json.dumps({"type": "keyboard", "action": "simulate_focus", "state": "focused"}),
+                json.dumps({"type": "keyboard", "action": "set", "text": "search term"}),
+                json.dumps({"type": "keyboard", "action": "get"}),
+                json.dumps({"type": "keyboard", "action": "clear"}),
+                json.dumps({"type": "close"}),
+                "",
+            ]
+        )
+
+        stdin_buffer = io.StringIO(commands)
+        stdout = io.StringIO()
+        with patch("sys.stdin", stdin_buffer), contextlib.redirect_stdout(stdout):
+            exit_code = cli.main(["--mock", "session", "--identifier", "mock-tv"])
+
+        self.assertEqual(exit_code, 0)
+        messages = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual(messages[0]["status"], "ready")
+        self.assertEqual(messages[0]["keyboard_focus_state"], "unfocused")
+        self.assertEqual(
+            messages[1],
+            {"type": "event", "event": "keyboard_focus", "state": "focused", "mock": True},
+        )
+        self.assertEqual(messages[2]["status"], "ok")
+        self.assertEqual(messages[3]["text"], "search term")
+        self.assertEqual(messages[4]["text"], "search term")
+        self.assertEqual(messages[5]["text"], "")
 
 
 if __name__ == "__main__":  # pragma: no cover

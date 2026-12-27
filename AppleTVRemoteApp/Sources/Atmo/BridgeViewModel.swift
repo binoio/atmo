@@ -89,6 +89,7 @@ final class BridgeViewModel: ObservableObject {
         didSet {
             if selectedDevice?.id != oldValue?.id {
                 lastKnownPowerState = nil
+                resetKeyboardState()
                 updatePowerMonitoring()
             }
         }
@@ -129,9 +130,18 @@ final class BridgeViewModel: ObservableObject {
     }
     @Published var isMiniMode: Bool = false
     @Published var sidebarVisible: Bool = true
+    @Published var keyboardFocusState: KeyboardFocusState = .unknown
+    @Published var isKeyboardModeActive: Bool = false
+    @Published var isManualKeyboardMode: Bool = false
+    @Published var keyboardText: String = ""
+    @Published var isKeyboardSyncing: Bool = false
     private var persistedLastSelectedDeviceIdentifier: String?
     private var pendingSelectedDeviceIdentifier: String?
     private var selectionPersistenceTask: Task<Void, Never>?
+    private var sessionEventTask: Task<Void, Never>?
+    private var keyboardSyncTask: Task<Void, Never>?
+    private var lastSyncedKeyboardText: String = ""
+    var keyboardSyncDebounceNanoseconds: UInt64 = 180_000_000
 #if DEBUG
     @Published var debugLogEntries: [DebugLogEntry] = []
     private var debugLogObserver: NSObjectProtocol?
@@ -171,6 +181,8 @@ final class BridgeViewModel: ObservableObject {
         }
 
         launchesAtLogin = BridgeViewModel.isLaunchAtLoginEnabled()
+
+        startSessionEventListener()
 
         Task { [weak self] in
             async let preference = BridgeViewModel.storage.rememberDevicesValue()
@@ -219,6 +231,160 @@ final class BridgeViewModel: ObservableObject {
         }
 #endif
         powerStateTimer?.invalidate()
+        sessionEventTask?.cancel()
+        keyboardSyncTask?.cancel()
+    }
+
+    private func startSessionEventListener() {
+        sessionEventTask?.cancel()
+        let bridgeService = service
+        sessionEventTask = Task { [weak self] in
+            let stream = await bridgeService.sessionEvents()
+            for await event in stream {
+                guard !Task.isCancelled else { break }
+                await MainActor.run { [weak self] in
+                    self?.handleSessionEvent(event)
+                }
+            }
+        }
+    }
+
+    func handleSessionEvent(_ event: SessionEvent) {
+        switch event {
+        case .keyboardFocusChanged(let identifier, let state):
+            guard selectedDevice?.id == identifier else { return }
+            keyboardFocusState = state
+            switch state {
+            case .focused:
+                isKeyboardModeActive = true
+                Task { await fetchKeyboardText() }
+            case .unfocused:
+                if !isManualKeyboardMode {
+                    keyboardSyncTask?.cancel()
+                    keyboardSyncTask = nil
+                    isKeyboardModeActive = false
+                    keyboardText = ""
+                    lastSyncedKeyboardText = ""
+                }
+            case .unknown:
+                break
+            }
+        }
+    }
+
+    private func resetKeyboardState() {
+        keyboardSyncTask?.cancel()
+        keyboardSyncTask = nil
+        keyboardFocusState = .unknown
+        isKeyboardModeActive = false
+        isManualKeyboardMode = false
+        keyboardText = ""
+        lastSyncedKeyboardText = ""
+        isKeyboardSyncing = false
+    }
+
+    func toggleManualKeyboardMode() {
+        if isKeyboardModeActive {
+            keyboardSyncTask?.cancel()
+            keyboardSyncTask = nil
+            isManualKeyboardMode = false
+            isKeyboardModeActive = false
+        } else {
+            guard areControlsEnabled else { return }
+            isManualKeyboardMode = true
+            isKeyboardModeActive = true
+            Task { await fetchKeyboardText() }
+        }
+    }
+
+    func fetchKeyboardText(mock: Bool? = nil) async {
+        guard let device = selectedDevice, areControlsEnabled else { return }
+        let shouldUseMock = mock ?? useMockBridge
+        let targetID = device.id
+
+        do {
+            let response = try await service.keyboard(
+                identifier: targetID,
+                action: .get,
+                text: nil,
+                mock: shouldUseMock
+            )
+            guard selectedDevice?.id == targetID else { return }
+            let fetched = response.text ?? ""
+            lastSyncedKeyboardText = fetched
+            keyboardText = fetched
+        } catch {
+            // Non-fatal: some apps or states reject text_get until typing starts
+        }
+    }
+
+    func updateKeyboardText(_ newText: String, mock: Bool? = nil) {
+        keyboardText = newText
+        guard newText != lastSyncedKeyboardText else { return }
+
+        keyboardSyncTask?.cancel()
+        let debounce = keyboardSyncDebounceNanoseconds
+        keyboardSyncTask = Task { [weak self] in
+            if debounce > 0 {
+                try? await Task.sleep(nanoseconds: debounce)
+            }
+            guard !Task.isCancelled else { return }
+            await self?.syncKeyboardTextNow(mock: mock)
+        }
+    }
+
+    func syncKeyboardTextNow(mock: Bool? = nil) async {
+        keyboardSyncTask?.cancel()
+        keyboardSyncTask = nil
+
+        guard let device = selectedDevice, areControlsEnabled else { return }
+        let shouldUseMock = mock ?? useMockBridge
+        let targetID = device.id
+        let textToSend = keyboardText
+
+        isKeyboardSyncing = true
+        defer { isKeyboardSyncing = false }
+
+        do {
+            let action: KeyboardAction = textToSend.isEmpty ? .clear : .set
+            _ = try await service.keyboard(
+                identifier: targetID,
+                action: action,
+                text: textToSend.isEmpty ? nil : textToSend,
+                mock: shouldUseMock
+            )
+            guard selectedDevice?.id == targetID else { return }
+            lastSyncedKeyboardText = textToSend
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    func clearKeyboardText(mock: Bool? = nil) {
+        keyboardSyncTask?.cancel()
+        keyboardSyncTask = nil
+        keyboardText = ""
+
+        guard let device = selectedDevice, areControlsEnabled else { return }
+        let shouldUseMock = mock ?? useMockBridge
+        let targetID = device.id
+
+        Task {
+            isKeyboardSyncing = true
+            defer { isKeyboardSyncing = false }
+            do {
+                _ = try await service.keyboard(
+                    identifier: targetID,
+                    action: .clear,
+                    text: nil,
+                    mock: shouldUseMock
+                )
+                guard selectedDevice?.id == targetID else { return }
+                lastSyncedKeyboardText = ""
+            } catch {
+                statusMessage = error.localizedDescription
+            }
+        }
     }
 
     func refreshDevices(mock: Bool? = nil) async {
