@@ -24,10 +24,15 @@ from pyatv.interface import AppleTV, BaseConfig, Storage
 with contextlib.suppress(Exception):
     from pyatv.protocols.companion import CompanionPower
 
-    async def _safe_companion_power_init(self) -> None:
-        self._power_state = PowerState.On
+    _orig_companion_power_init = CompanionPower.initialize
 
-    CompanionPower.initialize = _safe_companion_power_init
+    async def _timed_companion_power_init(self) -> None:
+        try:
+            await asyncio.wait_for(_orig_companion_power_init(self), timeout=3.0)
+        except Exception:
+            self._power_state = PowerState.Unknown
+
+    CompanionPower.initialize = _timed_companion_power_init
 
 from .device_lookup import select_config
 from .discovery import DiscoveryOptions, scan_configs
@@ -665,23 +670,33 @@ async def _session_handle_keyboard(atv: AppleTV, payload: dict) -> bool:
 
 
 async def _resolve_power_state(atv: Any, power: Any = None) -> Any:
-    """Return current power state safely without triggering concurrent Companion reads or hanging."""
+    """Return current power state accurately without assuming asleep devices are on."""
 
-    # 1. Check device config deep_sleep flag if available
-    config = getattr(atv, "_config", None)
-    if config is not None:
-        with contextlib.suppress(BaseException):
-            deep_sleep = getattr(config, "deep_sleep", None)
-            if deep_sleep is True:
-                return PowerState.Off
-            if deep_sleep is False:
-                return PowerState.On
-
-    # 2. Check cached power_state on power object if present (non-blocking)
     if power is None:
         power = getattr(atv, "power", None)
 
+    # 1. Prefer the live protocol power_state (e.g. Companion SystemStatus / MRP)
     if power is not None:
+        with contextlib.suppress(BaseException):
+            attribute = getattr(power, "power_state", None)
+            if callable(attribute):
+                try:
+                    result = attribute()
+                except TypeError:
+                    result = attribute
+                else:
+                    if inspect.isawaitable(result):
+                        result = await result
+            elif inspect.isawaitable(attribute):
+                result = await attribute
+            else:
+                result = attribute
+
+            if result is not None:
+                state_str = str(getattr(result, "name", result)).lower()
+                if "unknown" not in state_str and not state_str.endswith(".unknown"):
+                    return result
+
         with contextlib.suppress(BaseException):
             raw_state = getattr(power, "_power_state", None)
             if raw_state is not None:
@@ -689,8 +704,16 @@ async def _resolve_power_state(atv: Any, power: Any = None) -> Any:
                 if "unknown" not in state_str and not state_str.endswith(".unknown"):
                     return raw_state
 
-    # 3. For any active, connected session to a responsive Apple TV, power state is On
-    return PowerState.On
+    # 2. Fall back to device config deep_sleep ONLY when explicitly True.
+    # Modern Apple TVs advertise deep_sleep=False even while asleep (LED off)
+    # because they stay reachable for Companion/HomeKit/AirPlay.
+    config = getattr(atv, "_config", None)
+    if config is not None:
+        with contextlib.suppress(BaseException):
+            if getattr(config, "deep_sleep", None) is True:
+                return PowerState.Off
+
+    return PowerState.Unknown
 
 
 async def _run_mock_session(options: SessionOptions) -> None:

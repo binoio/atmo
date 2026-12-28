@@ -685,6 +685,66 @@ class CommandPowerTests(unittest.TestCase):
         self.assertEqual(messages[4]["text"], "search term")
         self.assertEqual(messages[5]["text"], "")
 
+    def test_power_status_reports_off_when_asleep_despite_deep_sleep_false(self) -> None:
+        """Regression: asleep Apple TVs report deep_sleep=False over mDNS; Companion power_state=Off must win."""
+        asleep_power = FakePower(property_style=True)
+        asleep_power.state = PowerState.Off
+        self.config.deep_sleep = False
+        self.apple_tv = FakeAppleTV(power=asleep_power)
+        self.apple_tv._config = self.config
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(self.scan_patch)
+            stack.enter_context(self.storage_patch)
+            connect_mock = stack.enter_context(self.connect_patch)
+            connect_mock.return_value = self.apple_tv
+
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                exit_code = cli.main(
+                    [
+                        "power",
+                        "--identifier",
+                        "Living Room",
+                        "--action",
+                        "status",
+                    ]
+                )
+
+        self.assertEqual(exit_code, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["power_state"], PowerState.Off.name)
+
+    def test_power_status_reports_unknown_instead_of_assuming_on(self) -> None:
+        """Regression: unknown protocol state with deep_sleep=False must not assume PowerState.On."""
+        unknown_power = FakePower(property_style=True)
+        unknown_power.state = PowerState.Unknown
+        self.config.deep_sleep = False
+        self.apple_tv = FakeAppleTV(power=unknown_power)
+        self.apple_tv._config = self.config
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(self.scan_patch)
+            stack.enter_context(self.storage_patch)
+            connect_mock = stack.enter_context(self.connect_patch)
+            connect_mock.return_value = self.apple_tv
+
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                exit_code = cli.main(
+                    [
+                        "power",
+                        "--identifier",
+                        "Living Room",
+                        "--action",
+                        "status",
+                    ]
+                )
+
+        self.assertEqual(exit_code, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["power_state"], PowerState.Unknown.name)
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

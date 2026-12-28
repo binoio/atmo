@@ -19,33 +19,31 @@ struct ContentView: View {
             if viewModel.isMiniMode {
                 miniContent
             } else {
-                VStack(spacing: 0) {
-                    NavigationSplitView(columnVisibility: $columnVisibility) {
-                        sidebarContent
-                    } detail: {
-                        detailContent
-                    }
-                    .toolbar {
-    #if DEBUG
-                        ToolbarItem(placement: .primaryAction) {
-                            Toggle(
-                                "Mock",
-                                isOn: Binding(
-                                    get: { viewModel.useMockBridge },
-                                    set: { viewModel.useMockBridge = $0 }
-                                )
-                            )
-                                .controlSize(.small)
-                        }
-    #endif
-                    }
-
+                NavigationSplitView(columnVisibility: $columnVisibility) {
+                    sidebarContent
+                } detail: {
+                    detailContent
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     if viewModel.statusBarVisible {
                         statusBar
                     }
                 }
-                .frame(minWidth: columnVisibility == .detailOnly ? 400 : 680, minHeight: 460)
-                .frame(maxWidth: columnVisibility == .detailOnly ? 792 : nil)
+                .toolbar {
+    #if DEBUG
+                    ToolbarItem(placement: .primaryAction) {
+                        Toggle(
+                            "Mock",
+                            isOn: Binding(
+                                get: { viewModel.useMockBridge },
+                                set: { viewModel.useMockBridge = $0 }
+                            )
+                        )
+                            .controlSize(.small)
+                    }
+    #endif
+                }
+                .frame(minWidth: 340, minHeight: 480)
             }
         }
         .onOpenURL { url in
@@ -249,7 +247,7 @@ struct ContentView: View {
             }
         }
         .listStyle(.sidebar)
-        .frame(minWidth: 240)
+        .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         .refreshable {
             await viewModel.refreshDevices()
         }
@@ -257,16 +255,18 @@ struct ContentView: View {
 
     private var detailContent: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 24) {
                 permissionBanner
                 keyboardPanel
                 commandGrid
                 powerPanel
             }
-            .frame(maxWidth: 320)
-            .padding()
+            .frame(maxWidth: 340)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 24)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -464,66 +464,83 @@ struct ContentView: View {
     }
 
     private var commandGrid: some View {
-        VStack(alignment: .center, spacing: 20) {
-            Text("Remote")
-                .font(.title2.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .center)
-
-            // Directional pad
-            VStack(spacing: 10) {
-                remoteIconButton(
+        VStack(alignment: .center, spacing: 24) {
+            // Directional pad: rounded-square arrows around a prominent circular Select button
+            VStack(spacing: 12) {
+                remoteControlButton(
                     systemImage: "chevron.up",
                     accessibilityLabel: "Up",
-                    help: "Up (⌃⌘↑)"
+                    help: "Up (⌃⌘↑)",
+                    width: 60,
+                    height: 52,
+                    symbolSize: 22,
+                    shape: .roundedSquare(16)
                 ) {
                     viewModel.sendCommand("up")
                 }
 
-                HStack(spacing: 10) {
-                    remoteIconButton(
+                HStack(spacing: 12) {
+                    remoteControlButton(
                         systemImage: "chevron.left",
                         accessibilityLabel: "Left",
-                        help: "Left (⌃⌘←)"
+                        help: "Left (⌃⌘←)",
+                        width: 52,
+                        height: 60,
+                        symbolSize: 22,
+                        shape: .roundedSquare(16)
                     ) {
                         viewModel.sendCommand("left")
                     }
 
-                    Button {
+                    remoteControlButton(
+                        systemImage: "circle.inset.filled",
+                        accessibilityLabel: "Select",
+                        help: "Select (⌃⌘↩)",
+                        width: 66,
+                        height: 66,
+                        symbolSize: 24,
+                        shape: .circle,
+                        prominent: true
+                    ) {
                         viewModel.sendCommand("select")
-                    } label: {
-                        Image(systemName: "circle.inset.filled")
-                            .font(.system(size: 20, weight: .semibold))
-                            .frame(width: 44, height: 44)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.circle)
-                    .accessibilityLabel("Select")
-                    .help("Select (⌃⌘↩)")
 
-                    remoteIconButton(
+                    remoteControlButton(
                         systemImage: "chevron.right",
                         accessibilityLabel: "Right",
-                        help: "Right (⌃⌘→)"
+                        help: "Right (⌃⌘→)",
+                        width: 52,
+                        height: 60,
+                        symbolSize: 22,
+                        shape: .roundedSquare(16)
                     ) {
                         viewModel.sendCommand("right")
                     }
                 }
 
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "chevron.down",
                     accessibilityLabel: "Down",
-                    help: "Down (⌃⌘↓)"
+                    help: "Down (⌃⌘↓)",
+                    width: 60,
+                    height: 52,
+                    symbolSize: 22,
+                    shape: .roundedSquare(16)
                 ) {
                     viewModel.sendCommand("down")
                 }
             }
 
-            // Navigation & media controls
-            HStack(spacing: 16) {
-                remoteIconButton(
+            // Navigation & media controls: circular buttons
+            HStack(spacing: 18) {
+                remoteControlButton(
                     systemImage: "chevron.backward",
                     accessibilityLabel: "Back / Menu",
-                    help: "Back / Menu (⌃⌘M)"
+                    help: "Back / Menu (⌃⌘M)",
+                    width: 56,
+                    height: 56,
+                    symbolSize: 20,
+                    shape: .circle
                 ) {
                     viewModel.sendCommand("menu")
                 }
@@ -536,11 +553,9 @@ struct ContentView: View {
                     }
                 } label: {
                     Image(systemName: "tv")
-                        .font(.system(size: 18, weight: .medium))
-                        .frame(width: 44, height: 44)
+                        .font(.system(size: 20, weight: .medium))
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
+                .buttonStyle(NativeRemoteButtonStyle(width: 56, height: 56, shape: .circle, prominent: false))
                 .accessibilityLabel("Home")
                 .help("Home (⌃⌘H) — Hold for Control Center")
                 .simultaneousGesture(
@@ -552,145 +567,156 @@ struct ContentView: View {
                         }
                 )
 
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "playpause.fill",
                     accessibilityLabel: "Play/Pause",
-                    help: "Play/Pause (⌃⌘P)"
+                    help: "Play/Pause (⌃⌘P)",
+                    width: 56,
+                    height: 56,
+                    symbolSize: 20,
+                    shape: .circle
                 ) {
                     viewModel.sendCommand("play_pause")
                 }
             }
 
-            // Volume & keyboard controls
-            HStack(spacing: 16) {
-                remoteIconButton(
+            // Volume pills & Keyboard rounded-square button
+            HStack(spacing: 14) {
+                remoteControlButton(
                     systemImage: "speaker.minus.fill",
                     accessibilityLabel: "Volume Down",
-                    help: "Volume Down (⌃⌘-)"
+                    help: "Volume Down (⌃⌘-)",
+                    width: 74,
+                    height: 48,
+                    symbolSize: 19,
+                    shape: .capsule
                 ) {
                     viewModel.sendCommand("volume_down")
                 }
 
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "speaker.plus.fill",
                     accessibilityLabel: "Volume Up",
-                    help: "Volume Up (⌃⌘=)"
+                    help: "Volume Up (⌃⌘=)",
+                    width: 74,
+                    height: 48,
+                    symbolSize: 19,
+                    shape: .capsule
                 ) {
                     viewModel.sendCommand("volume_up")
                 }
 
-                Group {
-                    if viewModel.isKeyboardModeActive {
-                        Button {
-                            viewModel.toggleManualKeyboardMode()
-                        } label: {
-                            Image(systemName: "keyboard")
-                                .font(.system(size: 18, weight: .medium))
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.circle)
-                    } else {
-                        Button {
-                            viewModel.toggleManualKeyboardMode()
-                        } label: {
-                            Image(systemName: "keyboard")
-                                .font(.system(size: 18, weight: .medium))
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.circle)
-                    }
+                remoteControlButton(
+                    systemImage: "keyboard",
+                    accessibilityLabel: viewModel.isKeyboardModeActive ? "Hide Keyboard Input" : "Keyboard Input",
+                    help: viewModel.isKeyboardModeActive ? "Hide Keyboard Input (⌃⌘K)" : "Keyboard Input (⌃⌘K)",
+                    width: 54,
+                    height: 48,
+                    symbolSize: 19,
+                    shape: .roundedSquare(14),
+                    prominent: viewModel.isKeyboardModeActive
+                ) {
+                    viewModel.toggleManualKeyboardMode()
                 }
-                .accessibilityLabel(viewModel.isKeyboardModeActive ? "Hide Keyboard Input" : "Keyboard Input")
-                .help(viewModel.isKeyboardModeActive ? "Hide Keyboard Input (⌃⌘K)" : "Keyboard Input (⌃⌘K)")
             }
         }
-        .controlSize(.large)
         .disabled(!viewModel.areControlsEnabled)
     }
 
-    private func remoteIconButton(
+    private func remoteControlButton(
         systemImage: String,
         accessibilityLabel: String,
         help: String,
-        size: CGFloat = 44,
-        symbolSize: CGFloat = 18,
+        width: CGFloat,
+        height: CGFloat,
+        symbolSize: CGFloat,
+        shape: RemoteButtonShape,
+        prominent: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: symbolSize, weight: .medium))
-                .frame(width: size, height: size)
+                .font(.system(size: symbolSize, weight: prominent ? .semibold : .medium))
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.circle)
+        .buttonStyle(NativeRemoteButtonStyle(width: width, height: height, shape: shape, prominent: prominent))
         .accessibilityLabel(accessibilityLabel)
         .help(help)
     }
 
     private var miniCommandGrid: some View {
         VStack(alignment: .center, spacing: 8) {
-            remoteIconButton(
+            remoteControlButton(
                 systemImage: "chevron.up",
                 accessibilityLabel: "Up",
                 help: "Up",
-                size: 32,
-                symbolSize: 14
+                width: 36,
+                height: 30,
+                symbolSize: 14,
+                shape: .roundedSquare(9)
             ) {
                 viewModel.sendCommand("up")
             }
 
             HStack(spacing: 8) {
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "chevron.left",
                     accessibilityLabel: "Left",
                     help: "Left",
-                    size: 32,
-                    symbolSize: 14
+                    width: 30,
+                    height: 36,
+                    symbolSize: 14,
+                    shape: .roundedSquare(9)
                 ) {
                     viewModel.sendCommand("left")
                 }
 
-                Button {
+                remoteControlButton(
+                    systemImage: "circle.inset.filled",
+                    accessibilityLabel: "Select",
+                    help: "Select",
+                    width: 38,
+                    height: 38,
+                    symbolSize: 15,
+                    shape: .circle,
+                    prominent: true
+                ) {
                     viewModel.sendCommand("select")
-                } label: {
-                    Image(systemName: "circle.inset.filled")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 32, height: 32)
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel("Select")
 
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "chevron.right",
                     accessibilityLabel: "Right",
                     help: "Right",
-                    size: 32,
-                    symbolSize: 14
+                    width: 30,
+                    height: 36,
+                    symbolSize: 14,
+                    shape: .roundedSquare(9)
                 ) {
                     viewModel.sendCommand("right")
                 }
             }
 
-            remoteIconButton(
+            remoteControlButton(
                 systemImage: "chevron.down",
                 accessibilityLabel: "Down",
                 help: "Down",
-                size: 32,
-                symbolSize: 14
+                width: 36,
+                height: 30,
+                symbolSize: 14,
+                shape: .roundedSquare(9)
             ) {
                 viewModel.sendCommand("down")
             }
 
             HStack(spacing: 8) {
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "chevron.backward",
                     accessibilityLabel: "Menu",
                     help: "Menu",
-                    size: 32,
-                    symbolSize: 14
+                    width: 34,
+                    height: 34,
+                    symbolSize: 14,
+                    shape: .circle
                 ) {
                     viewModel.sendCommand("menu")
                 }
@@ -704,10 +730,8 @@ struct ContentView: View {
                 } label: {
                     Image(systemName: "tv")
                         .font(.system(size: 14, weight: .medium))
-                        .frame(width: 32, height: 32)
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
+                .buttonStyle(NativeRemoteButtonStyle(width: 34, height: 34, shape: .circle, prominent: false))
                 .accessibilityLabel("Home")
                 .simultaneousGesture(
                     LongPressGesture(minimumDuration: 0.55)
@@ -718,44 +742,53 @@ struct ContentView: View {
                         }
                 )
 
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "playpause.fill",
                     accessibilityLabel: "Play/Pause",
                     help: "Play/Pause",
-                    size: 32,
-                    symbolSize: 14
+                    width: 34,
+                    height: 34,
+                    symbolSize: 14,
+                    shape: .circle
                 ) {
                     viewModel.sendCommand("play_pause")
                 }
             }
 
             HStack(spacing: 8) {
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "speaker.minus.fill",
                     accessibilityLabel: "Volume Down",
                     help: "Volume Down",
-                    size: 32,
-                    symbolSize: 14
+                    width: 42,
+                    height: 32,
+                    symbolSize: 13,
+                    shape: .capsule
                 ) {
                     viewModel.sendCommand("volume_down")
                 }
 
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "speaker.plus.fill",
                     accessibilityLabel: "Volume Up",
                     help: "Volume Up",
-                    size: 32,
-                    symbolSize: 14
+                    width: 42,
+                    height: 32,
+                    symbolSize: 13,
+                    shape: .capsule
                 ) {
                     viewModel.sendCommand("volume_up")
                 }
 
-                remoteIconButton(
+                remoteControlButton(
                     systemImage: "keyboard",
                     accessibilityLabel: "Keyboard Input",
                     help: "Keyboard Input",
-                    size: 32,
-                    symbolSize: 14
+                    width: 34,
+                    height: 32,
+                    symbolSize: 13,
+                    shape: .roundedSquare(9),
+                    prominent: viewModel.isKeyboardModeActive
                 ) {
                     viewModel.toggleManualKeyboardMode()
                 }
@@ -766,12 +799,14 @@ struct ContentView: View {
 
     @ViewBuilder
     private var miniPowerPanel: some View {
-        remoteIconButton(
+        remoteControlButton(
             systemImage: "power",
             accessibilityLabel: viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
             help: viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
-            size: 32,
-            symbolSize: 14
+            width: 48,
+            height: 32,
+            symbolSize: 14,
+            shape: .capsule
         ) {
             viewModel.togglePowerState()
         }
@@ -803,42 +838,34 @@ struct ContentView: View {
     @ViewBuilder
     private var powerPanel: some View {
 #if DEBUG
-        VStack(alignment: .center, spacing: 10) {
-            HStack(spacing: 12) {
-                Button(action: { viewModel.togglePowerState() }) {
-                    Label(
-                        viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
-                        systemImage: "power"
-                    )
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .help("Toggle Power (⌃⌘O)")
-
-                Button(action: { viewModel.requestPowerState() }) {
-                    Label("Check Status", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-            }
-            .controlSize(.large)
-        }
-        .disabled(!viewModel.areControlsEnabled)
-#else
-        HStack {
-            Spacer()
+        HStack(spacing: 12) {
             Button(action: { viewModel.togglePowerState() }) {
                 Label(
                     viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
                     systemImage: "power"
                 )
+                .font(.system(size: 14, weight: .medium))
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
+            .buttonStyle(NativeRemoteButtonStyle(width: 136, height: 44, shape: .capsule, prominent: false))
             .help("Toggle Power (⌃⌘O)")
-            Spacer()
+
+            Button(action: { viewModel.requestPowerState() }) {
+                Label("Status", systemImage: "arrow.clockwise")
+                    .font(.system(size: 14, weight: .medium))
+            }
+            .buttonStyle(NativeRemoteButtonStyle(width: 112, height: 44, shape: .capsule, prominent: false))
         }
+        .disabled(!viewModel.areControlsEnabled)
+#else
+        Button(action: { viewModel.togglePowerState() }) {
+            Label(
+                viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
+                systemImage: "power"
+            )
+            .font(.system(size: 14, weight: .medium))
+        }
+        .buttonStyle(NativeRemoteButtonStyle(width: 164, height: 44, shape: .capsule, prominent: false))
+        .help("Toggle Power (⌃⌘O)")
         .disabled(!viewModel.areControlsEnabled)
 #endif
     }
@@ -996,6 +1023,135 @@ protocol WindowTitleWritable: AnyObject {
 }
 
 extension NSWindow: WindowTitleWritable {}
+
+private enum RemoteButtonShape {
+    case circle
+    case capsule
+    case roundedSquare(CGFloat)
+}
+
+private struct NativeRemoteButtonStyle: ButtonStyle {
+    let width: CGFloat
+    let height: CGFloat
+    let shape: RemoteButtonShape
+    let prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        NativeRemoteButtonBody(
+            configuration: configuration,
+            width: width,
+            height: height,
+            shape: shape,
+            prominent: prominent
+        )
+    }
+}
+
+private struct NativeRemoteButtonBody: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovering = false
+
+    let configuration: ButtonStyle.Configuration
+    let width: CGFloat
+    let height: CGFloat
+    let shape: RemoteButtonShape
+    let prominent: Bool
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(foregroundColor)
+            .frame(width: width, height: height)
+            .background(backgroundView)
+            .overlay(borderView)
+            .clipShape(clipShape)
+            .shadow(
+                color: Color.black.opacity(isEnabled ? (prominent ? 0.16 : 0.08) : 0.02),
+                radius: configuration.isPressed && isEnabled ? 1 : 2.5,
+                x: 0,
+                y: configuration.isPressed && isEnabled ? 0.5 : 1.5
+            )
+            .scaleEffect(configuration.isPressed && isEnabled ? 0.96 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+            .onHover { hovering in
+                isHovering = hovering
+            }
+            .contentShape(clipShape)
+    }
+
+    private var foregroundColor: Color {
+        if !isEnabled {
+            return Color.secondary.opacity(0.55)
+        }
+        return prominent ? Color.white : Color.primary
+    }
+
+    private var fillColor: Color {
+        if prominent {
+            if !isEnabled {
+                return Color.accentColor.opacity(0.28)
+            }
+            if configuration.isPressed {
+                return Color.accentColor.opacity(0.82)
+            }
+            if isHovering {
+                return Color.accentColor.opacity(0.92)
+            }
+            return Color.accentColor
+        } else {
+            let base = Color(nsColor: .controlBackgroundColor)
+            if !isEnabled {
+                return base.opacity(0.55)
+            }
+            if configuration.isPressed {
+                return Color.primary.opacity(0.12)
+            }
+            if isHovering {
+                return Color.primary.opacity(0.06)
+            }
+            return base
+        }
+    }
+
+    @ViewBuilder
+    private var backgroundView: some View {
+        switch shape {
+        case .circle:
+            Circle().fill(fillColor)
+        case .capsule:
+            Capsule().fill(fillColor)
+        case .roundedSquare(let radius):
+            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(fillColor)
+        }
+    }
+
+    @ViewBuilder
+    private var borderView: some View {
+        let strokeColor = prominent
+            ? Color.white.opacity(isEnabled ? 0.18 : 0.08)
+            : Color.primary.opacity(isEnabled ? (isHovering ? 0.22 : 0.14) : 0.08)
+        switch shape {
+        case .circle:
+            Circle().strokeBorder(strokeColor, lineWidth: 1)
+        case .capsule:
+            Capsule().strokeBorder(strokeColor, lineWidth: 1)
+        case .roundedSquare(let radius):
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(strokeColor, lineWidth: 1)
+        }
+    }
+
+    private var clipShape: AnyShape {
+        switch shape {
+        case .circle:
+            return AnyShape(Circle())
+        case .capsule:
+            return AnyShape(Capsule())
+        case .roundedSquare(let radius):
+            return AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        }
+    }
+}
 
 #if canImport(PreviewsMacros)
 #Preview("ContentView") {
