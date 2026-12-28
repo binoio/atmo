@@ -4,6 +4,27 @@
     <channel>
         <title>Atmo</title>
         <item>
+            <title>1.9.1</title>
+            <pubDate>Mon, 28 Dec 2026 18:35:09 -0500</pubDate>
+            <sparkle:version>1.9.1</sparkle:version>
+            <sparkle:shortVersionString>1.9.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<h2>Atmo 1.9.1</h2>
+<p>Atmo 1.9.1 fixes Apple TV sleep/power-state detection, resolves sidebar toggle clipping, and refines the Remote layout with larger, varied button shapes.</p>
+
+<h3>Fixes &amp; Improvements</h3>
+<ul>
+  <li><b>Accurate Power State Detection</b> — restored live Companion <code>SystemStatus</code> queries and removed the <code>deep_sleep=False</code> fallback that reported asleep Apple TVs as On (causing the Remote to show Turn Off when the device was asleep)</li>
+  <li><b>Sidebar Layout Stability</b> — fixed window clipping and horizontal misalignment when showing or hiding the sidebar</li>
+  <li><b>Refined Remote Layout</b> — removed the "Remote" header and enlarged the Remote buttons with varied native shapes (rounded-square D-pad, circular Select/navigation/media controls, capsule volume and power controls, and a rounded-square icon-only Keyboard button)</li>
+</ul>
+
+<p>Requires macOS 14 or later.</p>
+]]></description>
+            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.9.1/Atmo-1.9.1.zip" length="60390361" type="application/octet-stream" sparkle:edSignature="e1CvMvhY378zhdfHroblWZn7WVsZDmVFMqbHqNho4B4Pfw9oLoTX6YDrjVvIsb44WULccuFrK3MWv4HNUNQ+Bw=="/>
+        </item>
+        <item>
             <title>1.9.0</title>
             <pubDate>Mon, 28 Dec 2026 18:18:32 -0500</pubDate>
             <sparkle:version>1.9.0</sparkle:version>
@@ -50,21 +71,6 @@
 <p>Requires macOS 14 or later.</p>
 ]]></description>
             <enclosure url="https://github.com/binoio/atmo/releases/download/v1.8.0/Atmo-1.8.0.zip" length="60371053" type="application/octet-stream" sparkle:edSignature="zJD+wt0GEhdO4ZX5NAAItMbZR1YCu9qYDtflQe2odrilXRQ1jKzWzWUqF3Lw3Bu8Vqw8RCyqL/Lv3jcGd+GKAQ=="/>
-        </item>
-        <item>
-            <title>1.7.1</title>
-            <pubDate>Sun, 23 Aug 2026 11:16:18 -0400</pubDate>
-            <sparkle:version>1.7.1</sparkle:version>
-            <sparkle:shortVersionString>1.7.1</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<h2>Atmo 1.7.1</h2>
-<h3>Icon refresh</h3>
-<ul>
-  <li>The app icon's remote is no longer a blank white pill: it now shows a touchpad ring, buttons, and a volume pill, and fills the icon squircle edge to edge. The website favicon and logo match the new design.</li>
-</ul>
-]]></description>
-            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.7.1/Atmo-1.7.1.zip" length="70012565" type="application/octet-stream" sparkle:edSignature="pPU6VUuKcLcKeHHe9SSkgB6xW7P4JBZdK4QPyt+0KHaA2+yvSW3uObXsGgo57qn0wjOCaLj8R+qR0aHMT7w3AQ=="/>
         </item>
         <item>
             <title>1.5.0</title>
