@@ -4,6 +4,33 @@
     <channel>
         <title>Atmo</title>
         <item>
+            <title>1.9.2</title>
+            <pubDate>Mon, 28 Dec 2026 18:54:13 -0500</pubDate>
+            <sparkle:version>1.9.2</sparkle:version>
+            <sparkle:shortVersionString>1.9.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<h2>Atmo 1.9.2</h2>
+<p>Atmo 1.9.2 adds Select Hold for Apple TV context menus, fixes window resizing when toggling the sidebar, gates the Keyboard button on tvOS focus state, and refines button hover animations and Status bar colors.</p>
+
+<h3>New</h3>
+<ul>
+  <li><b>Context Menu (Hold Select)</b> — press and hold the center Select button (or use <b>Remote › Context Menu (Hold Select)</b> / <code>⌃⌥⌘↩</code>) to open context menus on your Apple TV</li>
+</ul>
+
+<h3>Fixes &amp; Improvements</h3>
+<ul>
+  <li><b>Sidebar Window Resizing</b> — showing or hiding the sidebar now smoothly expands and shrinks the window with proper minimum widths so neither the sidebar nor the Remote controls clip</li>
+  <li><b>Focus-Aware Keyboard Button</b> — disables the Keyboard button and <code>⌃⌘K</code> shortcut when tvOS Companion reports no text field is active</li>
+  <li><b>Status Bar Indicator Colors</b> — uses yellow (instead of green) when power state is unknown, green only when on, and gray when off/asleep</li>
+  <li><b>Smoother Button Hover</b> — eased mouseover animations on Remote control buttons</li>
+</ul>
+
+<p>Requires macOS 14 or later.</p>
+]]></description>
+            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.9.2/Atmo-1.9.2.zip" length="60403907" type="application/octet-stream" sparkle:edSignature="uHt1XP/2qIGlcfmvqtbQyMgibJvx3cMh/9/IRiIE/Bv0VI9o37QqBmt5XhxZ/gh0y0B+iUuziV6JeZYdxqDpBg=="/>
+        </item>
+        <item>
             <title>1.9.1</title>
             <pubDate>Mon, 28 Dec 2026 18:35:09 -0500</pubDate>
             <sparkle:version>1.9.1</sparkle:version>
@@ -51,26 +78,6 @@
 <p>Requires macOS 14 or later.</p>
 ]]></description>
             <enclosure url="https://github.com/binoio/atmo/releases/download/v1.9.0/Atmo-1.9.0.zip" length="60394755" type="application/octet-stream" sparkle:edSignature="La33YjYyEShjFMLHSsmci9g2CNa8+Ncvq3cRfB4uepxWmNlpaZmngtbLGf1O60worAfAGQwxYk2DopakjbbsCA=="/>
-        </item>
-        <item>
-            <title>1.8.0</title>
-            <pubDate>Sat, 26 Dec 2026 21:52:01 -0500</pubDate>
-            <sparkle:version>1.8.0</sparkle:version>
-            <sparkle:shortVersionString>1.8.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<h2>Atmo 1.8.0</h2>
-<p>Atmo 1.8 adds automatic tvOS keyboard detection and typing support, plus a Back shortcut.</p>
-
-<h3>New</h3>
-<ul>
-  <li><b>Automatic Apple TV Keyboard Mode</b> — detects when tvOS prompts for text input over the Companion protocol and automatically opens and focuses a keyboard input field in both full and mini layouts, syncing edits and clearing text directly to your Apple TV. You can also toggle keyboard input manually anytime with Control-Command-K (<code>⌃⌘K</code>) or the Remote menu</li>
-  <li><b>Back Shortcut</b> — press Control-Command-Escape (<code>⌃⌘⎋</code>) to send Back/Menu to your Apple TV, matching the existing Control-Command remote shortcut pattern</li>
-</ul>
-
-<p>Requires macOS 14 or later.</p>
-]]></description>
-            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.8.0/Atmo-1.8.0.zip" length="60371053" type="application/octet-stream" sparkle:edSignature="zJD+wt0GEhdO4ZX5NAAItMbZR1YCu9qYDtflQe2odrilXRQ1jKzWzWUqF3Lw3Bu8Vqw8RCyqL/Lv3jcGd+GKAQ=="/>
         </item>
         <item>
             <title>1.5.0</title>
