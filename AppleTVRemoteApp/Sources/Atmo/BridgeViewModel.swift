@@ -88,6 +88,7 @@ final class BridgeViewModel: ObservableObject {
     @Published var selectedDevice: BridgeDevice? {
         didSet {
             if selectedDevice?.id != oldValue?.id {
+                isDeviceConnected = false
                 lastKnownPowerState = nil
                 resetKeyboardState()
                 updatePowerMonitoring()
@@ -100,9 +101,13 @@ final class BridgeViewModel: ObservableObject {
     @Published var pendingPinProtocol: String?
     @Published var pairedDeviceIDs: Set<String> = [] {
         didSet {
+            if !isSelectedDevicePaired {
+                isDeviceConnected = false
+            }
             updatePowerMonitoring()
         }
     }
+    @Published var isDeviceConnected: Bool = false
     @Published var launchesAtLogin: Bool = BridgeViewModel.isLaunchAtLoginEnabled()
     @Published var isClearingCredentials: Bool = false
     @Published var localNetworkPermission: LocalNetworkPermissionState = .unknown
@@ -128,13 +133,34 @@ final class BridgeViewModel: ObservableObject {
             Task { await BridgeViewModel.storage.setShowDevicePowerState(enabled: showDevicePowerState) }
         }
     }
+    @Published var collapseSidebarOnOpen: Bool = true {
+        didSet {
+            if !isLoadingSettings {
+                collapseSidebarOnOpenOverridden = true
+                Task { await BridgeViewModel.storage.setCollapseSidebarOnOpen(enabled: collapseSidebarOnOpen) }
+            }
+        }
+    }
     @Published var isMiniMode: Bool = false
     @Published var sidebarVisible: Bool = true
+    @Published var statusBarVisible: Bool = true {
+        didSet {
+            if !isLoadingSettings {
+                statusBarVisibleOverridden = true
+                Task { await BridgeViewModel.storage.setStatusBarVisible(enabled: statusBarVisible) }
+            }
+        }
+    }
     @Published var keyboardFocusState: KeyboardFocusState = .unknown
     @Published var isKeyboardModeActive: Bool = false
     @Published var isManualKeyboardMode: Bool = false
     @Published var keyboardText: String = ""
     @Published var isKeyboardSyncing: Bool = false
+    private var isLoadingSettings: Bool = false
+    private var collapseSidebarOnOpenOverridden: Bool = false
+    private var statusBarVisibleOverridden: Bool = false
+    private var hasAppliedInitialSidebarCollapse: Bool = false
+    private var settingsLoadTask: Task<Void, Never>?
     private var persistedLastSelectedDeviceIdentifier: String?
     private var pendingSelectedDeviceIdentifier: String?
     private var selectionPersistenceTask: Task<Void, Never>?
@@ -184,19 +210,47 @@ final class BridgeViewModel: ObservableObject {
 
         startSessionEventListener()
 
-        Task { [weak self] in
+        settingsLoadTask = Task { [weak self] in
             async let preference = BridgeViewModel.storage.rememberDevicesValue()
             async let lastSelected = BridgeViewModel.storage.loadLastSelectedDeviceIdentifier()
             async let showIPs = BridgeViewModel.storage.showDeviceIPsValue()
             async let showAppleTVs = BridgeViewModel.storage.showOnlyAppleTVsValue()
-            let (shouldRemember, lastIdentifier, showAddresses, showOnlyApple) = await (preference, lastSelected, showIPs, showAppleTVs)
+            async let showPowerState = BridgeViewModel.storage.showDevicePowerStateValue()
+            async let collapseSidebar = BridgeViewModel.storage.collapseSidebarOnOpenValue()
+            async let showStatusBar = BridgeViewModel.storage.statusBarVisibleValue()
+            let (
+                shouldRemember,
+                lastIdentifier,
+                showAddresses,
+                showOnlyApple,
+                showPower,
+                shouldCollapseSidebar,
+                shouldShowStatusBar
+            ) = await (
+                preference,
+                lastSelected,
+                showIPs,
+                showAppleTVs,
+                showPowerState,
+                collapseSidebar,
+                showStatusBar
+            )
             await MainActor.run {
                 guard let self else { return }
+                self.isLoadingSettings = true
+                defer { self.isLoadingSettings = false }
                 self.persistedLastSelectedDeviceIdentifier = lastIdentifier
                 self.pendingSelectedDeviceIdentifier = lastIdentifier
                 self.rememberDiscoveredDevices = shouldRemember
                 self.showDeviceIPAddresses = showAddresses
                 self.showOnlyAppleTVs = showOnlyApple
+                self.showDevicePowerState = showPower
+                if !self.collapseSidebarOnOpenOverridden {
+                    self.collapseSidebarOnOpen = shouldCollapseSidebar
+                }
+                if !self.statusBarVisibleOverridden {
+                    self.statusBarVisible = shouldShowStatusBar
+                }
                 if let lastIdentifier,
                    let existing = self.devices.first(where: { $0.id == lastIdentifier }) {
                     self.selectDevice(existing)
@@ -396,6 +450,8 @@ final class BridgeViewModel: ObservableObject {
             let devices = try await service.scan(mock: shouldUseMock)
             let filteredDevices = showOnlyAppleTVs ? devices.filter { $0.isAppleTV } : devices
             self.devices = filteredDevices
+            await settingsLoadTask?.value
+            applyInitialSidebarCollapseIfNeeded()
             if rememberDiscoveredDevices {
                 await BridgeViewModel.storage.save(devices: filteredDevices)
             } else {
@@ -444,7 +500,7 @@ final class BridgeViewModel: ObservableObject {
     }
 
     func sendCommand(_ command: String, action: String = "SingleTap", mock: Bool? = nil) {
-        guard let device = selectedDevice else { return }
+        guard areControlsEnabled, let device = selectedDevice else { return }
         let shouldUseMock = mock ?? useMockBridge
         Task {
             do {
@@ -462,12 +518,13 @@ final class BridgeViewModel: ObservableObject {
     }
 
     func togglePowerState(mock: Bool? = nil) {
+        guard areControlsEnabled else { return }
         let shouldTurnOn = lastKnownPowerState != .on
         togglePower(on: shouldTurnOn, mock: mock)
     }
 
     func togglePower(on: Bool, mock: Bool? = nil) {
-        guard let device = selectedDevice else { return }
+        guard areControlsEnabled, let device = selectedDevice else { return }
         let shouldUseMock = mock ?? useMockBridge
         Task {
             do {
@@ -486,14 +543,17 @@ final class BridgeViewModel: ObservableObject {
 
     func requestPowerState(mock: Bool? = nil) {
         guard let device = selectedDevice else { return }
+        let targetID = device.id
         let shouldUseMock = mock ?? useMockBridge
         Task {
             do {
                 let response = try await service.power(
-                    identifier: device.id,
+                    identifier: targetID,
                     action: "status",
                     mock: shouldUseMock
                 )
+                guard selectedDevice?.id == targetID else { return }
+                isDeviceConnected = isSelectedDevicePaired
                 if let state = response.powerState {
                     lastKnownPowerState = PowerStateStatus(stateDescription: state)
                     statusMessage = "Power state: \(state)"
@@ -501,6 +561,8 @@ final class BridgeViewModel: ObservableObject {
                     lastKnownPowerState = nil
                 }
             } catch {
+                guard selectedDevice?.id == targetID else { return }
+                isDeviceConnected = false
                 statusMessage = error.localizedDescription
             }
         }
@@ -653,7 +715,10 @@ final class BridgeViewModel: ObservableObject {
         powerStateTimer?.invalidate()
         powerStateTimer = nil
 
-        guard areControlsEnabled else { return }
+        guard isSelectedDevicePaired else {
+            isDeviceConnected = false
+            return
+        }
 
         requestPowerState()
 
@@ -663,6 +728,14 @@ final class BridgeViewModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.requestPowerState()
             }
+        }
+    }
+
+    func applyInitialSidebarCollapseIfNeeded() {
+        guard !hasAppliedInitialSidebarCollapse else { return }
+        hasAppliedInitialSidebarCollapse = true
+        if collapseSidebarOnOpen && !pairedDevices.isEmpty {
+            sidebarVisible = false
         }
     }
 
@@ -676,7 +749,7 @@ final class BridgeViewModel: ObservableObject {
     }
 
     var areControlsEnabled: Bool {
-        isSelectedDevicePaired
+        isSelectedDevicePaired && isDeviceConnected
     }
 
     var pairedDevices: [BridgeDevice] {

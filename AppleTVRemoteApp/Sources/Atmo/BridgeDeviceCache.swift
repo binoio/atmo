@@ -14,6 +14,10 @@ protocol BridgeDeviceCaching: Actor {
     func setShowOnlyAppleTVs(enabled: Bool) async
     func showDevicePowerStateValue() async -> Bool
     func setShowDevicePowerState(enabled: Bool) async
+    func collapseSidebarOnOpenValue() async -> Bool
+    func setCollapseSidebarOnOpen(enabled: Bool) async
+    func statusBarVisibleValue() async -> Bool
+    func setStatusBarVisible(enabled: Bool) async
 }
 
 actor BridgeDeviceCache: BridgeDeviceCaching {
@@ -24,6 +28,8 @@ actor BridgeDeviceCache: BridgeDeviceCaching {
     private let showIPKey = "BridgeDeviceCache.showDeviceIPs"
     private let showAppleTVKey = "BridgeDeviceCache.showOnlyAppleTVs"
     private let showPowerStateKey = "BridgeDeviceCache.showDevicePowerState"
+    private let collapseSidebarOnOpenKey = "BridgeDeviceCache.collapseSidebarOnOpen"
+    private let statusBarVisibleKey = "BridgeDeviceCache.statusBarVisible"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -107,5 +113,27 @@ actor BridgeDeviceCache: BridgeDeviceCaching {
 
     func setShowDevicePowerState(enabled: Bool) async {
         defaults.set(enabled, forKey: showPowerStateKey)
+    }
+
+    func collapseSidebarOnOpenValue() async -> Bool {
+        guard defaults.object(forKey: collapseSidebarOnOpenKey) != nil else {
+            return true
+        }
+        return defaults.bool(forKey: collapseSidebarOnOpenKey)
+    }
+
+    func setCollapseSidebarOnOpen(enabled: Bool) async {
+        defaults.set(enabled, forKey: collapseSidebarOnOpenKey)
+    }
+
+    func statusBarVisibleValue() async -> Bool {
+        guard defaults.object(forKey: statusBarVisibleKey) != nil else {
+            return true
+        }
+        return defaults.bool(forKey: statusBarVisibleKey)
+    }
+
+    func setStatusBarVisible(enabled: Bool) async {
+        defaults.set(enabled, forKey: statusBarVisibleKey)
     }
 }

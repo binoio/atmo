@@ -8,133 +8,191 @@ struct SettingsView: View {
     var updatesSection: AnyView? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Form {
-                Section("General") {
-                    Toggle(
-                        "Automatically start at login",
-                        isOn: Binding(
-                            get: { viewModel.launchesAtLogin },
-                            set: { viewModel.toggleLaunchAtLogin(enabled: $0) }
-                        )
-                    )
-
-                    Toggle(
-                        "Remember discovered devices",
-                        isOn: Binding(
-                            get: { viewModel.rememberDiscoveredDevices },
-                            set: { viewModel.rememberDiscoveredDevices = $0 }
-                        )
-                    )
+        TabView {
+            generalPanel
+                .tabItem {
+                    Label("General", systemImage: "gearshape")
                 }
 
-                Section("Devices") {
-                    Toggle(
-                        "Show device IP addresses",
-                        isOn: Binding(
-                            get: { viewModel.showDeviceIPAddresses },
-                            set: { viewModel.showDeviceIPAddresses = $0 }
-                        )
-                    )
-
-                    Toggle(
-                        "Show only Detected Apple TVs",
-                        isOn: Binding(
-                            get: { viewModel.showOnlyAppleTVs },
-                            set: { viewModel.showOnlyAppleTVs = $0 }
-                        )
-                    )
-
-                    Toggle(
-                        "Show device power state",
-                        isOn: Binding(
-                            get: { viewModel.showDevicePowerState },
-                            set: { viewModel.showDevicePowerState = $0 }
-                        )
-                    )
+            devicesPanel
+                .tabItem {
+                    Label("Devices", systemImage: "appletv")
                 }
 
-                Section("Pairing & Network") {
-                    HStack {
-                        Button("Clear Device Pairing") {
-                            viewModel.clearStoredCredentials()
-                        }
-                        .tint(.red)
-                        .disabled(viewModel.isClearingCredentials)
+            networkPanel
+                .tabItem {
+                    Label("Network", systemImage: "network")
+                }
 
-                        if viewModel.isClearingCredentials {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                    }
+#if DEBUG
+            debugPanel
+                .tabItem {
+                    Label("Debug", systemImage: "hammer")
+                }
+#endif
+        }
+        .frame(width: 480)
+    }
 
-                    Button("Reset Local Network Permission…") {
-                        viewModel.resetLocalNetworkPermission()
-                    }
+    private var generalPanel: some View {
+        Form {
+            Section {
+                Toggle(
+                    "Automatically start at login",
+                    isOn: Binding(
+                        get: { viewModel.launchesAtLogin },
+                        set: { viewModel.toggleLaunchAtLogin(enabled: $0) }
+                    )
+                )
 
-                    HStack(spacing: 6) {
-                        Text("Local Network access:")
-                        Text(localNetworkStatusText)
-                            .foregroundStyle(.secondary)
-                    }
-                    .font(.caption)
-                    .task {
-                        await viewModel.checkLocalNetworkPermission()
-                    }
+                Toggle(
+                    "Remember discovered devices",
+                    isOn: Binding(
+                        get: { viewModel.rememberDiscoveredDevices },
+                        set: { viewModel.rememberDiscoveredDevices = $0 }
+                    )
+                )
 
-                    if let status = viewModel.statusMessage, !status.isEmpty {
-                        Text(status)
+                Toggle(
+                    isOn: Binding(
+                        get: { viewModel.collapseSidebarOnOpen },
+                        set: { viewModel.collapseSidebarOnOpen = $0 }
+                    )
+                ) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Collapse sidebar on open")
+                        Text("Applies when at least one device is paired.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
+            }
 
-                if let updatesSection {
-                    updatesSection
+            if let updatesSection {
+                updatesSection
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: updatesSection == nil ? 210 : 340)
+    }
+
+    private var devicesPanel: some View {
+        Form {
+            Section {
+                Toggle(
+                    "Show device IP addresses",
+                    isOn: Binding(
+                        get: { viewModel.showDeviceIPAddresses },
+                        set: { viewModel.showDeviceIPAddresses = $0 }
+                    )
+                )
+
+                Toggle(
+                    "Show only Detected Apple TVs",
+                    isOn: Binding(
+                        get: { viewModel.showOnlyAppleTVs },
+                        set: { viewModel.showOnlyAppleTVs = $0 }
+                    )
+                )
+
+                Toggle(
+                    "Show device power state",
+                    isOn: Binding(
+                        get: { viewModel.showDevicePowerState },
+                        set: { viewModel.showDevicePowerState = $0 }
+                    )
+                )
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 180)
+    }
+
+    private var networkPanel: some View {
+        Form {
+            Section("Pairing") {
+                HStack {
+                    Button("Clear Device Pairing") {
+                        viewModel.clearStoredCredentials()
+                    }
+                    .tint(.red)
+                    .disabled(viewModel.isClearingCredentials)
+
+                    if viewModel.isClearingCredentials {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
                 }
+            }
+
+            Section("Local Network") {
+                Button("Reset Local Network Permission…") {
+                    viewModel.resetLocalNetworkPermission()
+                }
+
+                HStack(spacing: 6) {
+                    Text("Local Network access:")
+                    Text(localNetworkStatusText)
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+                .task {
+                    await viewModel.checkLocalNetworkPermission()
+                }
+
+                if let status = viewModel.statusMessage, !status.isEmpty {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 250)
+    }
 
 #if DEBUG
-                Section("Development") {
-                    Toggle(
-                        "Use Mock Bridge",
-                        isOn: Binding(
-                            get: { viewModel.useMockBridge },
-                            set: { viewModel.useMockBridge = $0 }
-                        )
+    private var debugPanel: some View {
+        Form {
+            Section("Development") {
+                Toggle(
+                    "Use Mock Bridge",
+                    isOn: Binding(
+                        get: { viewModel.useMockBridge },
+                        set: { viewModel.useMockBridge = $0 }
                     )
-                }
-
-                Section("Debug Log") {
-                    HStack(spacing: 8) {
-                        Button("Copy") {
-                            viewModel.copyDebugLogToPasteboard()
-                        }
-                        Button("Clear") {
-                            viewModel.clearDebugLog()
-                        }
-                        .disabled(viewModel.debugLogEntries.isEmpty)
-                    }
-
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(viewModel.debugLogEntries) { entry in
-                                let timestamp = entry.timestamp.formatted(date: .omitted, time: .standard)
-                                Text("[\(timestamp)] \(entry.message)")
-                                    .font(.caption.monospaced())
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(minHeight: 140, maxHeight: 220)
-                }
-#endif
+                )
             }
-            .formStyle(.grouped)
+
+            Section("Debug Log") {
+                HStack(spacing: 8) {
+                    Button("Copy") {
+                        viewModel.copyDebugLogToPasteboard()
+                    }
+                    Button("Clear") {
+                        viewModel.clearDebugLog()
+                    }
+                    .disabled(viewModel.debugLogEntries.isEmpty)
+                }
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(viewModel.debugLogEntries) { entry in
+                            let timestamp = entry.timestamp.formatted(date: .omitted, time: .standard)
+                            Text("[\(timestamp)] \(entry.message)")
+                                .font(.caption.monospaced())
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(minHeight: 140, maxHeight: 200)
+            }
         }
-        .padding(24)
-        .frame(width: 520, height: updatesSection == nil ? 480 : 560)
+        .formStyle(.grouped)
+        .frame(height: 360)
     }
+#endif
 
     private var localNetworkStatusText: String {
         switch viewModel.localNetworkPermission {

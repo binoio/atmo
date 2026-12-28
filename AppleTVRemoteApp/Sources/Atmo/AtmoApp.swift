@@ -37,10 +37,15 @@ struct AtmoApp: App {
                     CheckForUpdatesView(viewModel: appDelegate.updaterViewModel)
                 }
                 CommandGroup(replacing: .sidebar) {
-                    Button("Hide Sidebar") {
+                    Button(bridge.sidebarVisible ? "Hide Sidebar" : "Show Sidebar") {
                         bridge.sidebarVisible.toggle()
                     }
                     .keyboardShortcut("s", modifiers: [.control, .command])
+
+                    Button(bridge.statusBarVisible ? "Hide Status Bar" : "Show Status Bar") {
+                        bridge.statusBarVisible.toggle()
+                    }
+                    .keyboardShortcut("/", modifiers: [.command])
 
                     Divider()
 

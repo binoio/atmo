@@ -19,27 +19,33 @@ struct ContentView: View {
             if viewModel.isMiniMode {
                 miniContent
             } else {
-                NavigationSplitView(columnVisibility: $columnVisibility) {
-                    sidebarContent
-                } detail: {
-                    detailContent
+                VStack(spacing: 0) {
+                    NavigationSplitView(columnVisibility: $columnVisibility) {
+                        sidebarContent
+                    } detail: {
+                        detailContent
+                    }
+                    .toolbar {
+    #if DEBUG
+                        ToolbarItem(placement: .primaryAction) {
+                            Toggle(
+                                "Mock",
+                                isOn: Binding(
+                                    get: { viewModel.useMockBridge },
+                                    set: { viewModel.useMockBridge = $0 }
+                                )
+                            )
+                                .controlSize(.small)
+                        }
+    #endif
+                    }
+
+                    if viewModel.statusBarVisible {
+                        statusBar
+                    }
                 }
                 .frame(minWidth: columnVisibility == .detailOnly ? 400 : 680, minHeight: 460)
                 .frame(maxWidth: columnVisibility == .detailOnly ? 792 : nil)
-                .toolbar {
-    #if DEBUG
-                    ToolbarItem(placement: .primaryAction) {
-                        Toggle(
-                            "Mock",
-                            isOn: Binding(
-                                get: { viewModel.useMockBridge },
-                                set: { viewModel.useMockBridge = $0 }
-                            )
-                        )
-                            .controlSize(.small)
-                    }
-    #endif
-                }
             }
         }
         .onOpenURL { url in
@@ -60,8 +66,17 @@ struct ContentView: View {
         .onChange(of: viewModel.isMiniMode) { isMini in
             updateWindowForMiniMode(isMini)
         }
-        .onChange(of: viewModel.sidebarVisible) { visible in
-            columnVisibility = visible ? .all : .detailOnly
+        .onChange(of: viewModel.sidebarVisible) { _, visible in
+            let target: NavigationSplitViewVisibility = visible ? .all : .detailOnly
+            if columnVisibility != target {
+                columnVisibility = target
+            }
+        }
+        .onChange(of: columnVisibility) { _, newVisibility in
+            let isVisible = newVisibility != .detailOnly
+            if viewModel.sidebarVisible != isVisible {
+                viewModel.sidebarVisible = isVisible
+            }
         }
         .onChange(of: viewModel.isKeyboardModeActive) { active in
             isKeyboardFieldFocused = active
@@ -242,14 +257,13 @@ struct ContentView: View {
 
     private var detailContent: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 20) {
                 permissionBanner
                 keyboardPanel
                 commandGrid
                 powerPanel
-                statusBanner
             }
-            .frame(maxWidth: 360)
+            .frame(maxWidth: 320)
             .padding()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -327,20 +341,6 @@ struct ContentView: View {
                     .stroke(Color.accentColor.opacity(0.45), lineWidth: 1)
             )
             .cornerRadius(10)
-        } else if viewModel.areControlsEnabled {
-            HStack {
-                Spacer()
-                Button {
-                    viewModel.toggleManualKeyboardMode()
-                } label: {
-                    Label("Keyboard Input", systemImage: "keyboard")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .keyboardShortcut("k", modifiers: [.control, .command])
-                .accessibilityLabel("Open Keyboard Input")
-                Spacer()
-            }
         }
     }
 
@@ -464,73 +464,85 @@ struct ContentView: View {
     }
 
     private var commandGrid: some View {
-        VStack(alignment: .center, spacing: 16) {
+        VStack(alignment: .center, spacing: 20) {
             Text("Remote")
-                .font(.title)
+                .font(.title2.weight(.semibold))
                 .frame(maxWidth: .infinity, alignment: .center)
-            HStack {
-                Button(action: { viewModel.sendCommand("up") }) {
-                    Image(systemName: "arrowtriangle.up.circle")
-                        .font(.system(size: 30, weight: .semibold))
-                }
-                .accessibilityLabel("Up")
-                .keyboardShortcut(.upArrow, modifiers: [.control, .command])
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            HStack(spacing: 18) {
-                Button(action: { viewModel.sendCommand("left") }) {
-                    Image(systemName: "arrowtriangle.left.circle")
-                        .font(.system(size: 30, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Left")
-                .keyboardShortcut(.leftArrow, modifiers: [.control, .command])
 
-                Button("Select") { viewModel.sendCommand("select") }
-                    .frame(maxWidth: .infinity)
-                    .keyboardShortcut(.return, modifiers: [.control, .command])
+            // Directional pad
+            VStack(spacing: 10) {
+                remoteIconButton(
+                    systemImage: "chevron.up",
+                    accessibilityLabel: "Up",
+                    help: "Up (⌃⌘↑)"
+                ) {
+                    viewModel.sendCommand("up")
+                }
 
-                Button(action: { viewModel.sendCommand("right") }) {
-                    Image(systemName: "arrowtriangle.right.circle")
-                        .font(.system(size: 30, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Right")
-                .keyboardShortcut(.rightArrow, modifiers: [.control, .command])
-            }
-            .frame(maxWidth: .infinity)
-            HStack {
-                Button(action: { viewModel.sendCommand("down") }) {
-                    Image(systemName: "arrowtriangle.down.circle")
-                        .font(.system(size: 30, weight: .semibold))
-                }
-                .accessibilityLabel("Down")
-                .keyboardShortcut(.downArrow, modifiers: [.control, .command])
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            HStack(spacing: 18) {
-                Button(action: { viewModel.sendCommand("menu") }) {
-                    Image(systemName: "lessthan")
-                        .font(.system(size: 22, weight: .semibold))
-                        .padding(4)
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Menu")
-                .keyboardShortcut("m", modifiers: [.control, .command])
+                HStack(spacing: 10) {
+                    remoteIconButton(
+                        systemImage: "chevron.left",
+                        accessibilityLabel: "Left",
+                        help: "Left (⌃⌘←)"
+                    ) {
+                        viewModel.sendCommand("left")
+                    }
 
-                Button(action: {
+                    Button {
+                        viewModel.sendCommand("select")
+                    } label: {
+                        Image(systemName: "circle.inset.filled")
+                            .font(.system(size: 20, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Select")
+                    .help("Select (⌃⌘↩)")
+
+                    remoteIconButton(
+                        systemImage: "chevron.right",
+                        accessibilityLabel: "Right",
+                        help: "Right (⌃⌘→)"
+                    ) {
+                        viewModel.sendCommand("right")
+                    }
+                }
+
+                remoteIconButton(
+                    systemImage: "chevron.down",
+                    accessibilityLabel: "Down",
+                    help: "Down (⌃⌘↓)"
+                ) {
+                    viewModel.sendCommand("down")
+                }
+            }
+
+            // Navigation & media controls
+            HStack(spacing: 16) {
+                remoteIconButton(
+                    systemImage: "chevron.backward",
+                    accessibilityLabel: "Back / Menu",
+                    help: "Back / Menu (⌃⌘M)"
+                ) {
+                    viewModel.sendCommand("menu")
+                }
+
+                Button {
                     if homeHoldTriggered {
                         homeHoldTriggered = false
                     } else {
                         viewModel.sendCommand("home")
                     }
-                }) {
+                } label: {
                     Image(systemName: "tv")
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: 18, weight: .medium))
+                        .frame(width: 44, height: 44)
                 }
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
                 .accessibilityLabel("Home")
-                .keyboardShortcut("h", modifiers: [.control, .command])
+                .help("Home (⌃⌘H) — Hold for Control Center")
                 .simultaneousGesture(
                     LongPressGesture(minimumDuration: 0.55)
                         .onEnded { _ in
@@ -540,101 +552,163 @@ struct ContentView: View {
                         }
                 )
 
-                Button(action: { viewModel.sendCommand("play_pause") }) {
-                    Image(systemName: "playpause")
-                        .font(.system(size: 22, weight: .semibold))
-                        .padding(4)
+                remoteIconButton(
+                    systemImage: "playpause.fill",
+                    accessibilityLabel: "Play/Pause",
+                    help: "Play/Pause (⌃⌘P)"
+                ) {
+                    viewModel.sendCommand("play_pause")
                 }
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Play/Pause")
-                .keyboardShortcut("p", modifiers: [.control, .command])
             }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 12)
-            HStack(spacing: 18) {
-                Button(action: { viewModel.sendCommand("volume_down") }) {
-                    Image(systemName: "speaker.minus")
-                        .font(.system(size: 22, weight: .semibold))
-                        .padding(4)
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Volume Down")
-                .keyboardShortcut("-", modifiers: [.control, .command])
 
-                Button(action: { viewModel.sendCommand("volume_up") }) {
-                    Image(systemName: "speaker.plus")
-                        .font(.system(size: 22, weight: .semibold))
-                        .padding(4)
+            // Volume & keyboard controls
+            HStack(spacing: 16) {
+                remoteIconButton(
+                    systemImage: "speaker.minus.fill",
+                    accessibilityLabel: "Volume Down",
+                    help: "Volume Down (⌃⌘-)"
+                ) {
+                    viewModel.sendCommand("volume_down")
                 }
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel("Volume Up")
-                .keyboardShortcut("=", modifiers: [.control, .command])
+
+                remoteIconButton(
+                    systemImage: "speaker.plus.fill",
+                    accessibilityLabel: "Volume Up",
+                    help: "Volume Up (⌃⌘=)"
+                ) {
+                    viewModel.sendCommand("volume_up")
+                }
+
+                Group {
+                    if viewModel.isKeyboardModeActive {
+                        Button {
+                            viewModel.toggleManualKeyboardMode()
+                        } label: {
+                            Image(systemName: "keyboard")
+                                .font(.system(size: 18, weight: .medium))
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.circle)
+                    } else {
+                        Button {
+                            viewModel.toggleManualKeyboardMode()
+                        } label: {
+                            Image(systemName: "keyboard")
+                                .font(.system(size: 18, weight: .medium))
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.circle)
+                    }
+                }
+                .accessibilityLabel(viewModel.isKeyboardModeActive ? "Hide Keyboard Input" : "Keyboard Input")
+                .help(viewModel.isKeyboardModeActive ? "Hide Keyboard Input (⌃⌘K)" : "Keyboard Input (⌃⌘K)")
             }
-            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(HighlightedControlButtonStyle())
+        .controlSize(.large)
         .disabled(!viewModel.areControlsEnabled)
+    }
+
+    private func remoteIconButton(
+        systemImage: String,
+        accessibilityLabel: String,
+        help: String,
+        size: CGFloat = 44,
+        symbolSize: CGFloat = 18,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: symbolSize, weight: .medium))
+                .frame(width: size, height: size)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel(accessibilityLabel)
+        .help(help)
     }
 
     private var miniCommandGrid: some View {
         VStack(alignment: .center, spacing: 8) {
-            HStack {
-                Button(action: { viewModel.sendCommand("up") }) {
-                    Image(systemName: "arrowtriangle.up.circle")
-                        .font(.system(size: 24, weight: .semibold))
-                }
-                .accessibilityLabel("Up")
-                .keyboardShortcut(.upArrow, modifiers: [.control, .command])
+            remoteIconButton(
+                systemImage: "chevron.up",
+                accessibilityLabel: "Up",
+                help: "Up",
+                size: 32,
+                symbolSize: 14
+            ) {
+                viewModel.sendCommand("up")
             }
-            .frame(maxWidth: .infinity, alignment: .center)
-            HStack(spacing: 12) {
-                Button(action: { viewModel.sendCommand("left") }) {
-                    Image(systemName: "arrowtriangle.left.circle")
-                        .font(.system(size: 24, weight: .semibold))
-                }
-                .accessibilityLabel("Left")
-                .keyboardShortcut(.leftArrow, modifiers: [.control, .command])
 
-                Button("Select") { viewModel.sendCommand("select") }
-                    .keyboardShortcut(.return, modifiers: [.control, .command])
-
-                Button(action: { viewModel.sendCommand("right") }) {
-                    Image(systemName: "arrowtriangle.right.circle")
-                        .font(.system(size: 24, weight: .semibold))
+            HStack(spacing: 8) {
+                remoteIconButton(
+                    systemImage: "chevron.left",
+                    accessibilityLabel: "Left",
+                    help: "Left",
+                    size: 32,
+                    symbolSize: 14
+                ) {
+                    viewModel.sendCommand("left")
                 }
-                .accessibilityLabel("Right")
-                .keyboardShortcut(.rightArrow, modifiers: [.control, .command])
+
+                Button {
+                    viewModel.sendCommand("select")
+                } label: {
+                    Image(systemName: "circle.inset.filled")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("Select")
+
+                remoteIconButton(
+                    systemImage: "chevron.right",
+                    accessibilityLabel: "Right",
+                    help: "Right",
+                    size: 32,
+                    symbolSize: 14
+                ) {
+                    viewModel.sendCommand("right")
+                }
             }
-            HStack {
-                Button(action: { viewModel.sendCommand("down") }) {
-                    Image(systemName: "arrowtriangle.down.circle")
-                        .font(.system(size: 24, weight: .semibold))
-                }
-                .accessibilityLabel("Down")
-                .keyboardShortcut(.downArrow, modifiers: [.control, .command])
-            }
-            .frame(maxWidth: .infinity, alignment: .center)
-            HStack(spacing: 12) {
-                Button(action: { viewModel.sendCommand("menu") }) {
-                    Image(systemName: "lessthan")
-                        .font(.system(size: 18, weight: .semibold))
-                        .padding(2)
-                }
-                .accessibilityLabel("Menu")
-                .keyboardShortcut("m", modifiers: [.control, .command])
 
-                Button(action: {
+            remoteIconButton(
+                systemImage: "chevron.down",
+                accessibilityLabel: "Down",
+                help: "Down",
+                size: 32,
+                symbolSize: 14
+            ) {
+                viewModel.sendCommand("down")
+            }
+
+            HStack(spacing: 8) {
+                remoteIconButton(
+                    systemImage: "chevron.backward",
+                    accessibilityLabel: "Menu",
+                    help: "Menu",
+                    size: 32,
+                    symbolSize: 14
+                ) {
+                    viewModel.sendCommand("menu")
+                }
+
+                Button {
                     if homeHoldTriggered {
                         homeHoldTriggered = false
                     } else {
                         viewModel.sendCommand("home")
                     }
-                }) {
+                } label: {
                     Image(systemName: "tv")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(width: 32, height: 32)
                 }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
                 .accessibilityLabel("Home")
-                .keyboardShortcut("h", modifiers: [.control, .command])
                 .simultaneousGesture(
                     LongPressGesture(minimumDuration: 0.55)
                         .onEnded { _ in
@@ -644,46 +718,64 @@ struct ContentView: View {
                         }
                 )
 
-                Button(action: { viewModel.sendCommand("play_pause") }) {
-                    Image(systemName: "playpause")
-                        .font(.system(size: 18, weight: .semibold))
-                        .padding(2)
+                remoteIconButton(
+                    systemImage: "playpause.fill",
+                    accessibilityLabel: "Play/Pause",
+                    help: "Play/Pause",
+                    size: 32,
+                    symbolSize: 14
+                ) {
+                    viewModel.sendCommand("play_pause")
                 }
-                .accessibilityLabel("Play/Pause")
-                .keyboardShortcut("p", modifiers: [.control, .command])
             }
-            HStack(spacing: 12) {
-                Button(action: { viewModel.sendCommand("volume_down") }) {
-                    Image(systemName: "speaker.minus")
-                        .font(.system(size: 18, weight: .semibold))
-                        .padding(2)
-                }
-                .accessibilityLabel("Volume Down")
-                .keyboardShortcut("-", modifiers: [.control, .command])
 
-                Button(action: { viewModel.sendCommand("volume_up") }) {
-                    Image(systemName: "speaker.plus")
-                        .font(.system(size: 18, weight: .semibold))
-                        .padding(2)
+            HStack(spacing: 8) {
+                remoteIconButton(
+                    systemImage: "speaker.minus.fill",
+                    accessibilityLabel: "Volume Down",
+                    help: "Volume Down",
+                    size: 32,
+                    symbolSize: 14
+                ) {
+                    viewModel.sendCommand("volume_down")
                 }
-                .accessibilityLabel("Volume Up")
-                .keyboardShortcut("=", modifiers: [.control, .command])
+
+                remoteIconButton(
+                    systemImage: "speaker.plus.fill",
+                    accessibilityLabel: "Volume Up",
+                    help: "Volume Up",
+                    size: 32,
+                    symbolSize: 14
+                ) {
+                    viewModel.sendCommand("volume_up")
+                }
+
+                remoteIconButton(
+                    systemImage: "keyboard",
+                    accessibilityLabel: "Keyboard Input",
+                    help: "Keyboard Input",
+                    size: 32,
+                    symbolSize: 14
+                ) {
+                    viewModel.toggleManualKeyboardMode()
+                }
             }
         }
-        .buttonStyle(HighlightedControlButtonStyle())
         .disabled(!viewModel.areControlsEnabled)
     }
 
     @ViewBuilder
     private var miniPowerPanel: some View {
-        Button(action: { viewModel.togglePowerState() }) {
-            Image(systemName: "power")
-                .font(.system(size: 18, weight: .semibold))
+        remoteIconButton(
+            systemImage: "power",
+            accessibilityLabel: viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
+            help: viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
+            size: 32,
+            symbolSize: 14
+        ) {
+            viewModel.togglePowerState()
         }
-        .buttonStyle(HighlightedControlButtonStyle())
         .disabled(!viewModel.areControlsEnabled)
-        .accessibilityLabel(viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On")
-        .keyboardShortcut("o", modifiers: [.control, .command])
     }
 
     private func updateWindowForMiniMode(_ isMini: Bool) {
@@ -711,67 +803,104 @@ struct ContentView: View {
     @ViewBuilder
     private var powerPanel: some View {
 #if DEBUG
-        VStack(alignment: .center, spacing: 12) {
-            Text("Power")
-                .font(.title2)
-                .frame(maxWidth: .infinity, alignment: .center)
-
-            if let state = viewModel.lastKnownPowerState {
-                Text("Last known state: \(state == .on ? "On" : "Off")")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Last known state: Unknown")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
+        VStack(alignment: .center, spacing: 10) {
             HStack(spacing: 12) {
                 Button(action: { viewModel.togglePowerState() }) {
                     Label(
                         viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
                         systemImage: "power"
                     )
-                    .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .help("Toggle Power (⌃⌘O)")
 
                 Button(action: { viewModel.requestPowerState() }) {
-                    Label("Check Status", systemImage: "questionmark.circle")
-                        .frame(maxWidth: .infinity)
+                    Label("Check Status", systemImage: "arrow.clockwise")
                 }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
             }
+            .controlSize(.large)
         }
-        .buttonStyle(HighlightedControlButtonStyle())
         .disabled(!viewModel.areControlsEnabled)
 #else
-        VStack(spacing: 12) {
-            HStack {
-                Spacer()
-                Button(action: { viewModel.togglePowerState() }) {
-                    Label(
-                        viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
-                        systemImage: "power"
-                    )
-                }
-                .frame(minWidth: 140)
-                Spacer()
+        HStack {
+            Spacer()
+            Button(action: { viewModel.togglePowerState() }) {
+                Label(
+                    viewModel.lastKnownPowerState == .on ? "Turn Off" : "Turn On",
+                    systemImage: "power"
+                )
             }
-            .padding(.top, 12)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .help("Toggle Power (⌃⌘O)")
+            Spacer()
         }
-        .buttonStyle(HighlightedControlButtonStyle())
         .disabled(!viewModel.areControlsEnabled)
 #endif
     }
 
-    @ViewBuilder
-    private var statusBanner: some View {
-        if let status = viewModel.statusMessage {
-            Text(status)
-                .padding()
-                .frame(maxWidth: .infinity)
-                .background(Color.gray.opacity(0.1))
-                .cornerRadius(8)
+    private var statusBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(statusIndicatorColor)
+                    .frame(width: 7, height: 7)
+
+                Text(statusBarText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(statusBarText)
+
+                Spacer(minLength: 8)
+
+                if let device = viewModel.selectedDevice, viewModel.isDeviceConnected {
+                    Text(device.name)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
         }
+    }
+
+    private var statusIndicatorColor: Color {
+        if viewModel.isDeviceConnected {
+            return .green
+        } else if viewModel.isSelectedDevicePaired {
+            return .orange
+        } else {
+            return .secondary.opacity(0.5)
+        }
+    }
+
+    private var statusBarText: String {
+        if let status = viewModel.statusMessage, !status.isEmpty {
+            return status
+        }
+        if viewModel.isLoading {
+            return "Scanning for devices…"
+        }
+        if let device = viewModel.selectedDevice {
+            if viewModel.isDeviceConnected {
+                return "Connected to \(device.name)"
+            } else if viewModel.isSelectedDevicePaired {
+                return "Connecting to \(device.name)…"
+            } else {
+                return "\(device.name) is not paired"
+            }
+        }
+        return "No device connected"
     }
 
     @ViewBuilder
@@ -867,32 +996,6 @@ protocol WindowTitleWritable: AnyObject {
 }
 
 extension NSWindow: WindowTitleWritable {}
-
-    private struct HighlightedControlButtonStyle: ButtonStyle {
-        @Environment(\.isEnabled) private var isEnabled
-
-        func makeBody(configuration: Configuration) -> some View {
-            let baseOpacity = isEnabled ? 0.18 : 0.06
-            let pressedOpacity = isEnabled ? 0.28 : 0.06
-            let strokeColor = isEnabled ? Color.accentColor : Color.gray.opacity(0.35)
-
-            return configuration.label
-                .font(.headline)
-                .foregroundStyle(isEnabled ? Color.primary : Color.secondary)
-                .padding(.vertical, 14)
-                .padding(.horizontal, 16)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.accentColor.opacity(configuration.isPressed ? pressedOpacity : baseOpacity))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(strokeColor, lineWidth: configuration.isPressed && isEnabled ? 2 : 1.5)
-                )
-                .scaleEffect(configuration.isPressed && isEnabled ? 0.98 : 1.0)
-                .animation(.easeOut(duration: 0.15), value: configuration.isPressed && isEnabled)
-        }
-    }
 
 #if canImport(PreviewsMacros)
 #Preview("ContentView") {

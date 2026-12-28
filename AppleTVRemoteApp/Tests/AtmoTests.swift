@@ -176,6 +176,8 @@ actor TestBridgeDeviceCache: BridgeDeviceCaching {
     private var storedShowIPs: Bool = false
     private var storedShowAppleTVs: Bool = false
     private var storedShowPowerState: Bool = false
+    private var storedCollapseSidebarOnOpen: Bool?
+    private var storedStatusBarVisible: Bool?
 
     func rememberDevicesValue() async -> Bool {
         storedPreference ?? true
@@ -228,6 +230,22 @@ actor TestBridgeDeviceCache: BridgeDeviceCaching {
 
     func setShowDevicePowerState(enabled: Bool) async {
         storedShowPowerState = enabled
+    }
+
+    func collapseSidebarOnOpenValue() async -> Bool {
+        storedCollapseSidebarOnOpen ?? true
+    }
+
+    func setCollapseSidebarOnOpen(enabled: Bool) async {
+        storedCollapseSidebarOnOpen = enabled
+    }
+
+    func statusBarVisibleValue() async -> Bool {
+        storedStatusBarVisible ?? true
+    }
+
+    func setStatusBarVisible(enabled: Bool) async {
+        storedStatusBarVisible = enabled
     }
 
     func configure(initialDevices: [BridgeDevice], remember: Bool?, lastSelected: String? = nil) async {
@@ -361,8 +379,11 @@ final class BridgeViewModelTests: XCTestCase {
             viewModel.selectedDevice = device
             viewModel.pairedDeviceIDs = [device.id]
         }
+        // Wait for initial power status check to mark the device connected.
+        try? await Task.sleep(nanoseconds: 100_000_000)
 
         await MainActor.run {
+            XCTAssertTrue(viewModel.areControlsEnabled)
             viewModel.sendCommand("home", mock: true)
         }
         try? await Task.sleep(nanoseconds: 100_000_000)
@@ -1641,5 +1662,144 @@ final class KeyboardModeTests: XCTestCase {
         viewModel.toggleManualKeyboardMode()
         XCTAssertFalse(viewModel.isKeyboardModeActive)
         XCTAssertFalse(viewModel.isManualKeyboardMode)
+    }
+}
+
+final class UIStateAndConnectionTests: XCTestCase {
+    private func makeDevice(id: String, paired: Bool) -> BridgeDevice {
+        BridgeDevice(
+            id: id,
+            name: "Apple TV \(id)",
+            address: "10.0.0.10",
+            deepSleep: false,
+            identifiers: [id],
+            protocols: [
+                BridgeProtocol(
+                    protocolName: "Companion",
+                    identifier: "companion-\(id)",
+                    port: 49153,
+                    requiresPassword: true,
+                    pairing: paired ? "paired" : "available",
+                    credentialsPresent: paired,
+                    passwordPresent: false,
+                    enabled: true
+                )
+            ],
+            mainIdentifier: id
+        )
+    }
+
+    override func tearDown() async throws {
+        BridgeViewModel.resetDeviceCache()
+    }
+
+    @MainActor
+    func testControlsStayDisabledUntilDeviceIsConnected() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
+
+        let viewModel = BridgeViewModel(service: mockService)
+        let unpaired = makeDevice(id: "unpaired", paired: false)
+        viewModel.devices = [unpaired]
+        viewModel.selectDevice(unpaired)
+
+        XCTAssertFalse(viewModel.isDeviceConnected)
+        XCTAssertFalse(viewModel.areControlsEnabled)
+
+        // Commands and power toggles must be ignored while disconnected/unpaired.
+        viewModel.sendCommand("up", mock: true)
+        viewModel.togglePowerState(mock: true)
+        viewModel.toggleManualKeyboardMode()
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let commandsBefore = await mockService.commandCallsSnapshot()
+        XCTAssertTrue(commandsBefore.isEmpty)
+        XCTAssertFalse(viewModel.isKeyboardModeActive)
+
+        // Selecting a paired device starts disabled synchronously until power status succeeds.
+        let paired = makeDevice(id: "paired", paired: true)
+        viewModel.devices = [paired]
+        XCTAssertEqual(viewModel.selectedDevice?.id, paired.id)
+        XCTAssertFalse(viewModel.areControlsEnabled)
+
+        // Wait for connection check (requestPowerState) to complete.
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(viewModel.isDeviceConnected)
+        XCTAssertTrue(viewModel.areControlsEnabled)
+
+        viewModel.sendCommand("select", mock: true)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let commandsAfter = await mockService.commandCallsSnapshot()
+        XCTAssertEqual(commandsAfter.count, 1)
+        XCTAssertEqual(commandsAfter.first?.1, "select")
+    }
+
+    @MainActor
+    func testCollapseSidebarOnOpenWhenPairedDeviceExists() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
+
+        let paired = makeDevice(id: "atv-paired", paired: true)
+        await mockService.setScanResult([paired])
+
+        let viewModel = BridgeViewModel(service: mockService)
+        XCTAssertTrue(viewModel.collapseSidebarOnOpen)
+        XCTAssertTrue(viewModel.sidebarVisible)
+
+        await viewModel.refreshDevices(mock: true)
+        XCTAssertFalse(viewModel.sidebarVisible)
+
+        // Reopening the sidebar should stay open on subsequent manual refreshes.
+        viewModel.sidebarVisible = true
+        await viewModel.refreshDevices(mock: true)
+        XCTAssertTrue(viewModel.sidebarVisible)
+    }
+
+    @MainActor
+    func testSidebarStaysOpenWhenNoPairedDevicesExist() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
+
+        let unpaired = makeDevice(id: "atv-unpaired", paired: false)
+        await mockService.setScanResult([unpaired])
+
+        let viewModel = BridgeViewModel(service: mockService)
+        await viewModel.refreshDevices(mock: true)
+        XCTAssertTrue(viewModel.sidebarVisible)
+    }
+
+    @MainActor
+    func testSidebarStaysOpenWhenCollapseSettingDisabled() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        await cache.setCollapseSidebarOnOpen(enabled: false)
+        BridgeViewModel.useDeviceCache(cache)
+
+        let paired = makeDevice(id: "atv-paired", paired: true)
+        await mockService.setScanResult([paired])
+
+        let viewModel = BridgeViewModel(service: mockService)
+        await viewModel.refreshDevices(mock: true)
+        XCTAssertFalse(viewModel.collapseSidebarOnOpen)
+        XCTAssertTrue(viewModel.sidebarVisible)
+    }
+
+    @MainActor
+    func testStatusBarVisibilityPersists() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
+
+        let viewModel = BridgeViewModel(service: mockService)
+        XCTAssertTrue(viewModel.statusBarVisible)
+
+        viewModel.statusBarVisible = false
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let persisted = await cache.statusBarVisibleValue()
+        XCTAssertFalse(persisted)
     }
 }
