@@ -4,6 +4,34 @@
     <channel>
         <title>Atmo</title>
         <item>
+            <title>1.9.0</title>
+            <pubDate>Mon, 28 Dec 2026 18:18:32 -0500</pubDate>
+            <sparkle:version>1.9.0</sparkle:version>
+            <sparkle:shortVersionString>1.9.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<h2>Atmo 1.9.0</h2>
+<p>Atmo 1.9 refreshes the Remote controls with native macOS SwiftUI buttons and SF Symbols, adds a bottom Status bar, organizes Settings into tabbed panels, and ensures controls stay disabled until a paired Apple TV is connected.</p>
+
+<h3>New</h3>
+<ul>
+  <li><b>Native Remote Controls</b> — redesigned Remote buttons using native SwiftUI button styles and SF Symbols, with Keyboard Input moved to its own icon-only button</li>
+  <li><b>Bottom Status Bar</b> — status messages (such as power state and connection status) now appear in a compact Status bar at the bottom of the window, with a <b>View › Hide/Show Status Bar</b> (<code>⌘/</code>) menu option</li>
+  <li><b>Tabbed Settings Window</b> — organized Settings into <b>General</b>, <b>Devices</b>, and <b>Network</b> panels</li>
+  <li><b>Collapse Sidebar on Open</b> — new General setting (enabled by default) that automatically collapses the sidebar on launch when at least one device is paired</li>
+</ul>
+
+<h3>Improvements &amp; Fixes</h3>
+<ul>
+  <li><b>View › Hide/Show Sidebar</b> now stays in sync with the current sidebar state, including when toggled from the toolbar</li>
+  <li><b>Connection Gating</b> — Remote buttons and their keyboard shortcuts remain disabled until a paired Apple TV is actively connected</li>
+</ul>
+
+<p>Requires macOS 14 or later.</p>
+]]></description>
+            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.9.0/Atmo-1.9.0.zip" length="60394755" type="application/octet-stream" sparkle:edSignature="La33YjYyEShjFMLHSsmci9g2CNa8+Ncvq3cRfB4uepxWmNlpaZmngtbLGf1O60worAfAGQwxYk2DopakjbbsCA=="/>
+        </item>
+        <item>
             <title>1.8.0</title>
             <pubDate>Sat, 26 Dec 2026 21:52:01 -0500</pubDate>
             <sparkle:version>1.8.0</sparkle:version>
@@ -37,25 +65,6 @@
 </ul>
 ]]></description>
             <enclosure url="https://github.com/binoio/atmo/releases/download/v1.7.1/Atmo-1.7.1.zip" length="70012565" type="application/octet-stream" sparkle:edSignature="pPU6VUuKcLcKeHHe9SSkgB6xW7P4JBZdK4QPyt+0KHaA2+yvSW3uObXsGgo57qn0wjOCaLj8R+qR0aHMT7w3AQ=="/>
-        </item>
-        <item>
-            <title>1.7.0</title>
-            <pubDate>Tue, 18 Aug 2026 21:28:36 -0400</pubDate>
-            <sparkle:version>1.7.0</sparkle:version>
-            <sparkle:shortVersionString>1.7.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<h2>Atmo 1.7.0</h2>
-<p>Atmo 1.7 adds volume controls for the selected Apple TV.</p>
-
-<h3>New</h3>
-<ul>
-  <li><b>Volume Up / Volume Down</b> — new volume buttons in the remote (full and mini layouts), Remote menu items with Control-Command-= and Control-Command-Minus shortcuts, <code>atmo://volumeup</code> and <code>atmo://volumedown</code> URL commands, and matching Shortcuts actions. Volume presses behave like the Siri Remote's volume rocker, so they also control TVs and receivers over HDMI-CEC</li>
-</ul>
-
-<p>Requires macOS 14 or later.</p>
-]]></description>
-            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.7.0/Atmo-1.7.0.zip" length="69575874" type="application/octet-stream" sparkle:edSignature="jYFiBFuiibsWa282tmDguQF7qXJHSJBpAlaxvfAz8yHGQFVbKkRYvbuIo71EqzmAni9OCaW+NgwZSYM/1Z+4DQ=="/>
         </item>
         <item>
             <title>1.5.0</title>
