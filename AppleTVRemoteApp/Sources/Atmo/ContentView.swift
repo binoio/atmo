@@ -7,9 +7,12 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var pinInput: String = ""
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var hostingWindow: NSWindow?
+    @State private var lastAppliedSidebarVisibility: Bool?
     @FocusState private var isKeyboardFieldFocused: Bool
-    // Prevent sending a SingleTap after we've already dispatched a Hold for Home.
+    // Prevent sending a SingleTap after we've already dispatched a Hold.
     @State private var homeHoldTriggered = false
+    @State private var selectHoldTriggered = false
     // Disclosure group states
     @State private var pairedDevicesExpanded = true
     @State private var discoveredDevicesExpanded = true
@@ -44,6 +47,15 @@ struct ContentView: View {
     #endif
                 }
                 .frame(minWidth: 340, minHeight: 480)
+                .background(
+                    WindowAccessor { window in
+                        guard hostingWindow !== window else { return }
+                        hostingWindow = window
+                        let isVisible = columnVisibility != .detailOnly
+                        lastAppliedSidebarVisibility = isVisible
+                        applyWindowConstraints(forSidebarVisible: isVisible, to: window, resizeWindow: false)
+                    }
+                )
             }
         }
         .onOpenURL { url in
@@ -69,12 +81,14 @@ struct ContentView: View {
             if columnVisibility != target {
                 columnVisibility = target
             }
+            adjustWindowWidthIfNeeded(forSidebarVisible: visible)
         }
         .onChange(of: columnVisibility) { _, newVisibility in
             let isVisible = newVisibility != .detailOnly
             if viewModel.sidebarVisible != isVisible {
                 viewModel.sidebarVisible = isVisible
             }
+            adjustWindowWidthIfNeeded(forSidebarVisible: isVisible)
         }
         .onChange(of: viewModel.isKeyboardModeActive) { active in
             isKeyboardFieldFocused = active
@@ -174,6 +188,8 @@ struct ContentView: View {
             viewModel.sendCommand("right")
         case "select":
             viewModel.sendCommand("select")
+        case "selecthold", "select_hold", "contextmenu", "context_menu":
+            viewModel.sendCommand("select", action: "Hold")
         case "menu":
             viewModel.sendCommand("menu")
         case "home":
@@ -247,7 +263,7 @@ struct ContentView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
+        .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 300)
         .refreshable {
             await viewModel.refreshDevices()
         }
@@ -266,7 +282,7 @@ struct ContentView: View {
             .padding(.vertical, 24)
             .frame(maxWidth: .infinity)
         }
-        .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -492,18 +508,27 @@ struct ContentView: View {
                         viewModel.sendCommand("left")
                     }
 
-                    remoteControlButton(
-                        systemImage: "circle.inset.filled",
-                        accessibilityLabel: "Select",
-                        help: "Select (⌃⌘↩)",
-                        width: 66,
-                        height: 66,
-                        symbolSize: 24,
-                        shape: .circle,
-                        prominent: true
-                    ) {
-                        viewModel.sendCommand("select")
+                    Button {
+                        if selectHoldTriggered {
+                            selectHoldTriggered = false
+                        } else {
+                            viewModel.sendCommand("select")
+                        }
+                    } label: {
+                        Image(systemName: "circle.inset.filled")
+                            .font(.system(size: 24, weight: .semibold))
                     }
+                    .buttonStyle(NativeRemoteButtonStyle(width: 66, height: 66, shape: .circle, prominent: true))
+                    .accessibilityLabel("Select")
+                    .help("Select (⌃⌘↩) — Hold for Context Menu (⌃⌥⌘↩)")
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 0.55)
+                            .onEnded { _ in
+                                guard viewModel.areControlsEnabled else { return }
+                                selectHoldTriggered = true
+                                viewModel.sendCommand("select", action: "Hold")
+                            }
+                    )
 
                     remoteControlButton(
                         systemImage: "chevron.right",
@@ -609,7 +634,9 @@ struct ContentView: View {
                 remoteControlButton(
                     systemImage: "keyboard",
                     accessibilityLabel: viewModel.isKeyboardModeActive ? "Hide Keyboard Input" : "Keyboard Input",
-                    help: viewModel.isKeyboardModeActive ? "Hide Keyboard Input (⌃⌘K)" : "Keyboard Input (⌃⌘K)",
+                    help: viewModel.isKeyboardButtonEnabled
+                        ? (viewModel.isKeyboardModeActive ? "Hide Keyboard Input (⌃⌘K)" : "Keyboard Input (⌃⌘K)")
+                        : "Keyboard Input (unavailable — no Apple TV text field active)",
                     width: 54,
                     height: 48,
                     symbolSize: 19,
@@ -618,6 +645,7 @@ struct ContentView: View {
                 ) {
                     viewModel.toggleManualKeyboardMode()
                 }
+                .disabled(!viewModel.isKeyboardButtonEnabled)
             }
         }
         .disabled(!viewModel.areControlsEnabled)
@@ -670,18 +698,26 @@ struct ContentView: View {
                     viewModel.sendCommand("left")
                 }
 
-                remoteControlButton(
-                    systemImage: "circle.inset.filled",
-                    accessibilityLabel: "Select",
-                    help: "Select",
-                    width: 38,
-                    height: 38,
-                    symbolSize: 15,
-                    shape: .circle,
-                    prominent: true
-                ) {
-                    viewModel.sendCommand("select")
+                Button {
+                    if selectHoldTriggered {
+                        selectHoldTriggered = false
+                    } else {
+                        viewModel.sendCommand("select")
+                    }
+                } label: {
+                    Image(systemName: "circle.inset.filled")
+                        .font(.system(size: 15, weight: .semibold))
                 }
+                .buttonStyle(NativeRemoteButtonStyle(width: 38, height: 38, shape: .circle, prominent: true))
+                .accessibilityLabel("Select")
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.55)
+                        .onEnded { _ in
+                            guard viewModel.areControlsEnabled else { return }
+                            selectHoldTriggered = true
+                            viewModel.sendCommand("select", action: "Hold")
+                        }
+                )
 
                 remoteControlButton(
                     systemImage: "chevron.right",
@@ -792,6 +828,7 @@ struct ContentView: View {
                 ) {
                     viewModel.toggleManualKeyboardMode()
                 }
+                .disabled(!viewModel.isKeyboardButtonEnabled)
             }
         }
         .disabled(!viewModel.areControlsEnabled)
@@ -811,6 +848,37 @@ struct ContentView: View {
             viewModel.togglePowerState()
         }
         .disabled(!viewModel.areControlsEnabled)
+    }
+
+    private func adjustWindowWidthIfNeeded(forSidebarVisible isVisible: Bool) {
+        guard !viewModel.isMiniMode else { return }
+        guard lastAppliedSidebarVisibility != isVisible else { return }
+        lastAppliedSidebarVisibility = isVisible
+        guard let window = hostingWindow ?? NSApplication.shared.keyWindow else { return }
+        applyWindowConstraints(forSidebarVisible: isVisible, to: window, resizeWindow: true)
+    }
+
+    private func applyWindowConstraints(forSidebarVisible isVisible: Bool, to window: NSWindow, resizeWindow: Bool) {
+        let minSize = SidebarWindowSizing.minSize(sidebarVisible: isVisible)
+        window.minSize = minSize
+
+        if resizeWindow {
+            let newFrame = SidebarWindowSizing.targetFrame(
+                currentFrame: window.frame,
+                sidebarVisible: isVisible,
+                visibleScreenFrame: window.screen?.visibleFrame
+            )
+            if newFrame != window.frame {
+                window.setFrame(newFrame, display: true, animate: true)
+            }
+        } else if isVisible, window.frame.width < minSize.width {
+            var expanded = window.frame
+            expanded.size.width = minSize.width
+            if let screenFrame = window.screen?.visibleFrame, expanded.maxX > screenFrame.maxX {
+                expanded.origin.x = max(screenFrame.minX, screenFrame.maxX - expanded.width)
+            }
+            window.setFrame(expanded, display: true, animate: false)
+        }
     }
 
     private func updateWindowForMiniMode(_ isMini: Bool) {
@@ -903,7 +971,14 @@ struct ContentView: View {
 
     private var statusIndicatorColor: Color {
         if viewModel.isDeviceConnected {
-            return .green
+            switch viewModel.lastKnownPowerState {
+            case .on:
+                return .green
+            case .off:
+                return .secondary
+            case nil:
+                return .yellow
+            }
         } else if viewModel.isSelectedDevicePaired {
             return .orange
         } else {
@@ -1024,6 +1099,65 @@ protocol WindowTitleWritable: AnyObject {
 
 extension NSWindow: WindowTitleWritable {}
 
+enum SidebarWindowSizing {
+    static let sidebarWidth: CGFloat = 240
+    static let minDetailWidth: CGFloat = 340
+    static let minCombinedWidth: CGFloat = 580
+    static let minHeight: CGFloat = 480
+
+    static func minSize(sidebarVisible: Bool) -> NSSize {
+        NSSize(
+            width: sidebarVisible ? minCombinedWidth : minDetailWidth,
+            height: minHeight
+        )
+    }
+
+    static func targetFrame(
+        currentFrame: NSRect,
+        sidebarVisible: Bool,
+        visibleScreenFrame: NSRect?
+    ) -> NSRect {
+        var frame = currentFrame
+        if sidebarVisible {
+            var targetWidth = max(minCombinedWidth, currentFrame.width + sidebarWidth)
+            if let screenFrame = visibleScreenFrame {
+                targetWidth = min(targetWidth, screenFrame.width)
+                frame.size.width = targetWidth
+                if frame.maxX > screenFrame.maxX {
+                    frame.origin.x = max(screenFrame.minX, screenFrame.maxX - targetWidth)
+                }
+            } else {
+                frame.size.width = targetWidth
+            }
+        } else {
+            frame.size.width = max(minDetailWidth + 20, currentFrame.width - sidebarWidth)
+        }
+        return frame
+    }
+}
+
+private struct WindowAccessor: NSViewRepresentable {
+    let onResolve: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            if let window = view.window {
+                onResolve(window)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            if let window = nsView.window {
+                onResolve(window)
+            }
+        }
+    }
+}
+
 private enum RemoteButtonShape {
     case circle
     case capsule
@@ -1072,9 +1206,11 @@ private struct NativeRemoteButtonBody: View {
             )
             .scaleEffect(configuration.isPressed && isEnabled ? 0.96 : 1.0)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .animation(.easeOut(duration: 0.12), value: isHovering)
+            .animation(.easeInOut(duration: 0.25), value: isHovering)
             .onHover { hovering in
-                isHovering = hovering
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    isHovering = hovering
+                }
             }
             .contentShape(clipShape)
     }

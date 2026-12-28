@@ -1802,4 +1802,94 @@ final class UIStateAndConnectionTests: XCTestCase {
         let persisted = await cache.statusBarVisibleValue()
         XCTAssertFalse(persisted)
     }
+
+    func testSidebarWindowSizingExpandsWhenShowingSidebarAndShrinksWhenHiding() {
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let compact = NSRect(x: 100, y: 100, width: 360, height: 520)
+
+        let expanded = SidebarWindowSizing.targetFrame(
+            currentFrame: compact,
+            sidebarVisible: true,
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(expanded.width, 600)
+        XCTAssertEqual(expanded.origin.x, 100)
+
+        let collapsed = SidebarWindowSizing.targetFrame(
+            currentFrame: expanded,
+            sidebarVisible: false,
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(collapsed.width, 360)
+        XCTAssertEqual(collapsed.origin.x, 100)
+    }
+
+    func testSidebarWindowSizingClampsToVisibleScreenRightEdge() {
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let nearRightEdge = NSRect(x: 1080, y: 100, width: 360, height: 520)
+
+        let expanded = SidebarWindowSizing.targetFrame(
+            currentFrame: nearRightEdge,
+            sidebarVisible: true,
+            visibleScreenFrame: screen
+        )
+        XCTAssertEqual(expanded.width, 600)
+        XCTAssertLessThanOrEqual(expanded.maxX, screen.maxX)
+        XCTAssertEqual(expanded.origin.x, 840)
+    }
+
+    func testSidebarWindowMinSizesPreventClipping() {
+        XCTAssertEqual(SidebarWindowSizing.minSize(sidebarVisible: true).width, 580)
+        XCTAssertEqual(SidebarWindowSizing.minSize(sidebarVisible: false).width, 340)
+    }
+
+    @MainActor
+    func testKeyboardButtonDisabledWhenFocusStateIsUnfocused() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
+
+        let viewModel = BridgeViewModel(service: mockService)
+        let paired = makeDevice(id: "atv-kb", paired: true)
+        viewModel.devices = [paired]
+
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(viewModel.areControlsEnabled)
+        XCTAssertEqual(viewModel.keyboardFocusState, .unknown)
+        XCTAssertTrue(viewModel.isKeyboardButtonEnabled)
+
+        await mockService.emitSessionEvent(.keyboardFocusChanged(identifier: paired.id, state: .unfocused))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(viewModel.keyboardFocusState, .unfocused)
+        XCTAssertFalse(viewModel.isKeyboardButtonEnabled)
+
+        viewModel.toggleManualKeyboardMode()
+        XCTAssertFalse(viewModel.isKeyboardModeActive)
+
+        await mockService.emitSessionEvent(.keyboardFocusChanged(identifier: paired.id, state: .focused))
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(viewModel.keyboardFocusState, .focused)
+        XCTAssertTrue(viewModel.isKeyboardButtonEnabled)
+        XCTAssertTrue(viewModel.isKeyboardModeActive)
+    }
+
+    @MainActor
+    func testSelectHoldSendsHoldActionForContextMenu() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
+
+        let viewModel = BridgeViewModel(service: mockService)
+        let paired = makeDevice(id: "atv-hold", paired: true)
+        viewModel.devices = [paired]
+
+        try await Task.sleep(nanoseconds: 100_000_000)
+        viewModel.sendCommand("select", action: "Hold", mock: true)
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let calls = await mockService.commandCallsSnapshot()
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls.first?.1, "select")
+        XCTAssertEqual(calls.first?.2, "Hold")
+    }
 }

@@ -344,7 +344,7 @@ final class BridgeViewModel: ObservableObject {
             isManualKeyboardMode = false
             isKeyboardModeActive = false
         } else {
-            guard areControlsEnabled else { return }
+            guard isKeyboardButtonEnabled else { return }
             isManualKeyboardMode = true
             isKeyboardModeActive = true
             Task { await fetchKeyboardText() }
@@ -750,6 +750,13 @@ final class BridgeViewModel: ObservableObject {
 
     var areControlsEnabled: Bool {
         isSelectedDevicePaired && isDeviceConnected
+    }
+
+    /// Disables Keyboard Input when tvOS reliably reports no text field is focused
+    /// (while allowing dismissal if already open, and allowing manual fallback when unknown).
+    var isKeyboardButtonEnabled: Bool {
+        guard areControlsEnabled else { return false }
+        return isKeyboardModeActive || keyboardFocusState != .unfocused
     }
 
     var pairedDevices: [BridgeDevice] {

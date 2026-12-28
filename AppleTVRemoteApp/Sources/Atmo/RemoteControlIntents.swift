@@ -63,6 +63,18 @@ struct SendSelectCommandIntent: AppIntent {
     }
 }
 
+struct SendSelectHoldCommandIntent: AppIntent {
+    static let title: LocalizedStringResource = "Apple TV Remote: Select (Hold)"
+    static let description: LocalizedStringResource = "Hold select on Apple TV to open the context menu"
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        let viewModel = await getBridgeViewModel()
+        viewModel.sendCommand("select", action: "Hold")
+        return .result()
+    }
+}
+
 struct SendMenuCommandIntent: AppIntent {
     static let title: LocalizedStringResource = "Apple TV Remote: Menu"
     static let description: LocalizedStringResource = "Send menu command to Apple TV"
