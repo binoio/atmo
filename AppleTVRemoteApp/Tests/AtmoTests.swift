@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import Network
+import SwiftUI
 @testable import Atmo
 
 actor MockBridgeService: BridgeServiceProtocol {
@@ -178,6 +179,7 @@ actor TestBridgeDeviceCache: BridgeDeviceCaching {
     private var storedShowPowerState: Bool = false
     private var storedCollapseSidebarOnOpen: Bool?
     private var storedStatusBarVisible: Bool?
+    private var storedAlwaysOnTop: Bool?
 
     func rememberDevicesValue() async -> Bool {
         storedPreference ?? true
@@ -246,6 +248,14 @@ actor TestBridgeDeviceCache: BridgeDeviceCaching {
 
     func setStatusBarVisible(enabled: Bool) async {
         storedStatusBarVisible = enabled
+    }
+
+    func alwaysOnTopValue() async -> Bool {
+        storedAlwaysOnTop ?? false
+    }
+
+    func setAlwaysOnTop(enabled: Bool) async {
+        storedAlwaysOnTop = enabled
     }
 
     func configure(initialDevices: [BridgeDevice], remember: Bool?, lastSelected: String? = nil) async {
@@ -1803,44 +1813,185 @@ final class UIStateAndConnectionTests: XCTestCase {
         XCTAssertFalse(persisted)
     }
 
-    func testSidebarWindowSizingExpandsWhenShowingSidebarAndShrinksWhenHiding() {
-        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let compact = NSRect(x: 100, y: 100, width: 360, height: 520)
-
-        let expanded = SidebarWindowSizing.targetFrame(
-            currentFrame: compact,
-            sidebarVisible: true,
-            visibleScreenFrame: screen
-        )
-        XCTAssertEqual(expanded.width, 600)
-        XCTAssertEqual(expanded.origin.x, 100)
-
-        let collapsed = SidebarWindowSizing.targetFrame(
-            currentFrame: expanded,
-            sidebarVisible: false,
-            visibleScreenFrame: screen
-        )
-        XCTAssertEqual(collapsed.width, 360)
-        XCTAssertEqual(collapsed.origin.x, 100)
+    private func allDescendants(of view: NSView) -> [NSView] {
+        var result: [NSView] = []
+        var stack: [NSView] = [view]
+        while let current = stack.popLast() {
+            result.append(current)
+            stack.append(contentsOf: current.subviews)
+        }
+        return result
     }
 
-    func testSidebarWindowSizingClampsToVisibleScreenRightEdge() {
-        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let nearRightEdge = NSRect(x: 1080, y: 100, width: 360, height: 520)
+    /// Regression test guarding against two macOS sidebar animation defects:
+    /// 1. `NavigationSplitView` (`NSSplitView`) causes sidebar row text to slide
+    ///    horizontally backward and snap on the final frame of the show animation.
+    /// 2. SwiftUI `List` (`NSOutlineView`) culls visible rows immediately when its
+    ///    container animates toward width 0, making text vanish during hide.
+    @MainActor
+    func testSidebarUsesScrollViewWithoutSplitViewOrOutlineView() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
 
-        let expanded = SidebarWindowSizing.targetFrame(
-            currentFrame: nearRightEdge,
-            sidebarVisible: true,
-            visibleScreenFrame: screen
+        let paired = makeDevice(id: "atv-paired", paired: true)
+        let unpaired = makeDevice(id: "atv-unpaired", paired: false)
+        await mockService.setScanResult([paired, unpaired])
+
+        let viewModel = BridgeViewModel(service: mockService)
+        viewModel.devices = [paired, unpaired]
+        viewModel.sidebarVisible = true
+
+        let hostingView = NSHostingView(rootView: ContentView().environmentObject(viewModel))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 520),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
         )
-        XCTAssertEqual(expanded.width, 600)
-        XCTAssertLessThanOrEqual(expanded.maxX, screen.maxX)
-        XCTAssertEqual(expanded.origin.x, 840)
+        window.contentView = hostingView
+        hostingView.frame = NSRect(x: 0, y: 0, width: 800, height: 520)
+        hostingView.layoutSubtreeIfNeeded()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        hostingView.layoutSubtreeIfNeeded()
+
+        let views = allDescendants(of: hostingView)
+        XCTAssertFalse(
+            views.contains { $0 is NSSplitView },
+            "Sidebar must not use NavigationSplitView/NSSplitView (causes show-animation text jitter)"
+        )
+        XCTAssertFalse(
+            views.contains { $0 is NSOutlineView },
+            "Sidebar must not use List/NSOutlineView (causes text to vanish during hide animation)"
+        )
+        XCTAssertTrue(
+            views.contains { view in
+                guard let visualEffect = view as? NSVisualEffectView else { return false }
+                return visualEffect.material == .sidebar && visualEffect.blendingMode == .behindWindow
+            },
+            "Sidebar must preserve native macOS sidebar vibrancy via NSVisualEffectView"
+        )
     }
 
-    func testSidebarWindowMinSizesPreventClipping() {
-        XCTAssertEqual(SidebarWindowSizing.minSize(sidebarVisible: true).width, 580)
-        XCTAssertEqual(SidebarWindowSizing.minSize(sidebarVisible: false).width, 340)
+    /// Regression test ensuring toggling the sidebar slides it in-place inside
+    /// the current window frame without manually resizing the hosting NSWindow.
+    @MainActor
+    func testTogglingSidebarDoesNotResizeHostingWindow() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
+
+        let viewModel = BridgeViewModel(service: mockService)
+        viewModel.sidebarVisible = true
+
+        let hostingView = NSHostingView(rootView: ContentView().environmentObject(viewModel))
+        let initialRect = NSRect(x: 100, y: 100, width: 800, height: 520)
+        let window = NSWindow(
+            contentRect: initialRect,
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+
+        let baselineFrame = window.frame
+
+        viewModel.sidebarVisible = false
+        try await Task.sleep(nanoseconds: 50_000_000)
+        hostingView.layoutSubtreeIfNeeded()
+        XCTAssertEqual(window.frame, baselineFrame, "Hiding sidebar must not resize the window")
+
+        viewModel.sidebarVisible = true
+        try await Task.sleep(nanoseconds: 50_000_000)
+        hostingView.layoutSubtreeIfNeeded()
+        XCTAssertEqual(window.frame, baselineFrame, "Showing sidebar must not resize the window")
+    }
+
+    @MainActor
+    func testAlwaysOnTopPersistsAndUpdatesWindowLevel() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
+
+        let viewModel = BridgeViewModel(service: mockService)
+        XCTAssertFalse(viewModel.alwaysOnTop)
+
+        let hostingView = NSHostingView(rootView: ContentView().environmentObject(viewModel))
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 800, height: 520),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(window.level, .normal)
+
+        viewModel.alwaysOnTop = true
+        try await Task.sleep(nanoseconds: 50_000_000)
+        hostingView.layoutSubtreeIfNeeded()
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let persistedOn = await cache.alwaysOnTopValue()
+        XCTAssertTrue(persistedOn)
+        XCTAssertEqual(window.level, .floating)
+
+        viewModel.alwaysOnTop = false
+        try await Task.sleep(nanoseconds: 50_000_000)
+        hostingView.layoutSubtreeIfNeeded()
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let persistedOff = await cache.alwaysOnTopValue()
+        XCTAssertFalse(persistedOff)
+        XCTAssertEqual(window.level, .normal)
+    }
+
+    @MainActor
+    func testCompactModeResizesAndRestoresWindowInPlace() async throws {
+        let mockService = MockBridgeService()
+        let cache = TestBridgeDeviceCache()
+        BridgeViewModel.useDeviceCache(cache)
+
+        let viewModel = BridgeViewModel(service: mockService)
+        viewModel.sidebarVisible = true
+        viewModel.alwaysOnTop = true
+
+        let hostingView = NSHostingView(rootView: ContentView().environmentObject(viewModel))
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 800, height: 520),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let originalSize = window.frame.size
+        XCTAssertFalse(window.isMovableByWindowBackground)
+        XCTAssertEqual(window.level, .floating)
+
+        viewModel.isMiniMode = true
+        try await Task.sleep(nanoseconds: 50_000_000)
+        hostingView.layoutSubtreeIfNeeded()
+        try await Task.sleep(nanoseconds: 350_000_000)
+
+        XCTAssertTrue(window.isMovableByWindowBackground)
+        XCTAssertLessThanOrEqual(window.frame.width, 220)
+        XCTAssertLessThanOrEqual(window.frame.height, 340)
+        XCTAssertEqual(window.level, .floating)
+
+        viewModel.isMiniMode = false
+        try await Task.sleep(nanoseconds: 50_000_000)
+        hostingView.layoutSubtreeIfNeeded()
+        try await Task.sleep(nanoseconds: 350_000_000)
+
+        XCTAssertFalse(window.isMovableByWindowBackground)
+        XCTAssertEqual(window.frame.size.width, originalSize.width, accuracy: 2.0)
+        XCTAssertEqual(window.frame.size.height, originalSize.height, accuracy: 2.0)
+        XCTAssertEqual(window.level, .floating)
     }
 
     @MainActor

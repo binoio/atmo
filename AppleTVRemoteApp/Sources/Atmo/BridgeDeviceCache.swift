@@ -18,6 +18,8 @@ protocol BridgeDeviceCaching: Actor {
     func setCollapseSidebarOnOpen(enabled: Bool) async
     func statusBarVisibleValue() async -> Bool
     func setStatusBarVisible(enabled: Bool) async
+    func alwaysOnTopValue() async -> Bool
+    func setAlwaysOnTop(enabled: Bool) async
 }
 
 actor BridgeDeviceCache: BridgeDeviceCaching {
@@ -30,6 +32,7 @@ actor BridgeDeviceCache: BridgeDeviceCaching {
     private let showPowerStateKey = "BridgeDeviceCache.showDevicePowerState"
     private let collapseSidebarOnOpenKey = "BridgeDeviceCache.collapseSidebarOnOpen"
     private let statusBarVisibleKey = "BridgeDeviceCache.statusBarVisible"
+    private let alwaysOnTopKey = "BridgeDeviceCache.alwaysOnTop"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -135,5 +138,13 @@ actor BridgeDeviceCache: BridgeDeviceCaching {
 
     func setStatusBarVisible(enabled: Bool) async {
         defaults.set(enabled, forKey: statusBarVisibleKey)
+    }
+
+    func alwaysOnTopValue() async -> Bool {
+        defaults.bool(forKey: alwaysOnTopKey)
+    }
+
+    func setAlwaysOnTop(enabled: Bool) async {
+        defaults.set(enabled, forKey: alwaysOnTopKey)
     }
 }

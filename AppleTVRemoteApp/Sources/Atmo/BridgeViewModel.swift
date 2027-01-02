@@ -151,6 +151,14 @@ final class BridgeViewModel: ObservableObject {
             }
         }
     }
+    @Published var alwaysOnTop: Bool = false {
+        didSet {
+            if !isLoadingSettings {
+                alwaysOnTopOverridden = true
+                Task { await BridgeViewModel.storage.setAlwaysOnTop(enabled: alwaysOnTop) }
+            }
+        }
+    }
     @Published var keyboardFocusState: KeyboardFocusState = .unknown
     @Published var isKeyboardModeActive: Bool = false
     @Published var isManualKeyboardMode: Bool = false
@@ -159,6 +167,7 @@ final class BridgeViewModel: ObservableObject {
     private var isLoadingSettings: Bool = false
     private var collapseSidebarOnOpenOverridden: Bool = false
     private var statusBarVisibleOverridden: Bool = false
+    private var alwaysOnTopOverridden: Bool = false
     private var hasAppliedInitialSidebarCollapse: Bool = false
     private var settingsLoadTask: Task<Void, Never>?
     private var persistedLastSelectedDeviceIdentifier: String?
@@ -218,6 +227,7 @@ final class BridgeViewModel: ObservableObject {
             async let showPowerState = BridgeViewModel.storage.showDevicePowerStateValue()
             async let collapseSidebar = BridgeViewModel.storage.collapseSidebarOnOpenValue()
             async let showStatusBar = BridgeViewModel.storage.statusBarVisibleValue()
+            async let isAlwaysOnTop = BridgeViewModel.storage.alwaysOnTopValue()
             let (
                 shouldRemember,
                 lastIdentifier,
@@ -225,7 +235,8 @@ final class BridgeViewModel: ObservableObject {
                 showOnlyApple,
                 showPower,
                 shouldCollapseSidebar,
-                shouldShowStatusBar
+                shouldShowStatusBar,
+                shouldFloatOnTop
             ) = await (
                 preference,
                 lastSelected,
@@ -233,7 +244,8 @@ final class BridgeViewModel: ObservableObject {
                 showAppleTVs,
                 showPowerState,
                 collapseSidebar,
-                showStatusBar
+                showStatusBar,
+                isAlwaysOnTop
             )
             await MainActor.run {
                 guard let self else { return }
@@ -250,6 +262,9 @@ final class BridgeViewModel: ObservableObject {
                 }
                 if !self.statusBarVisibleOverridden {
                     self.statusBarVisible = shouldShowStatusBar
+                }
+                if !self.alwaysOnTopOverridden {
+                    self.alwaysOnTop = shouldFloatOnTop
                 }
                 if let lastIdentifier,
                    let existing = self.devices.first(where: { $0.id == lastIdentifier }) {

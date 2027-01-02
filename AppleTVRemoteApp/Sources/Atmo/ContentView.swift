@@ -6,9 +6,6 @@ struct ContentView: View {
     @EnvironmentObject private var viewModel: BridgeViewModel
     @Environment(\.openWindow) private var openWindow
     @State private var pinInput: String = ""
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var hostingWindow: NSWindow?
-    @State private var lastAppliedSidebarVisibility: Bool?
     @FocusState private var isKeyboardFieldFocused: Bool
     // Prevent sending a SingleTap after we've already dispatched a Hold.
     @State private var homeHoldTriggered = false
@@ -22,17 +19,37 @@ struct ContentView: View {
             if viewModel.isMiniMode {
                 miniContent
             } else {
-                NavigationSplitView(columnVisibility: $columnVisibility) {
+                HStack(spacing: 0) {
                     sidebarContent
-                } detail: {
+                        .frame(width: 240)
+                        .frame(width: viewModel.sidebarVisible ? 240 : 0, alignment: .trailing)
+                        .clipped()
+                        .allowsHitTesting(viewModel.sidebarVisible)
+                        .accessibilityHidden(!viewModel.sidebarVisible)
+
+                    if viewModel.sidebarVisible {
+                        Divider()
+                    }
+
                     detailContent
                 }
+                .animation(.easeInOut(duration: 0.22), value: viewModel.sidebarVisible)
+                .frame(minWidth: viewModel.sidebarVisible ? 580 : 340, minHeight: 480)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if viewModel.statusBarVisible {
                         statusBar
                     }
                 }
                 .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        Button {
+                            viewModel.sidebarVisible.toggle()
+                        } label: {
+                            Image(systemName: "sidebar.leading")
+                        }
+                        .help(viewModel.sidebarVisible ? "Hide Sidebar" : "Show Sidebar")
+                        .accessibilityLabel(viewModel.sidebarVisible ? "Hide Sidebar" : "Show Sidebar")
+                    }
     #if DEBUG
                     ToolbarItem(placement: .primaryAction) {
                         Toggle(
@@ -46,18 +63,15 @@ struct ContentView: View {
                     }
     #endif
                 }
-                .frame(minWidth: 340, minHeight: 480)
-                .background(
-                    WindowAccessor { window in
-                        guard hostingWindow !== window else { return }
-                        hostingWindow = window
-                        let isVisible = columnVisibility != .detailOnly
-                        lastAppliedSidebarVisibility = isVisible
-                        applyWindowConstraints(forSidebarVisible: isVisible, to: window, resizeWindow: false)
-                    }
-                )
             }
         }
+        .background(
+            WindowAppearanceAccessor(
+                isFloating: viewModel.alwaysOnTop,
+                isMiniMode: viewModel.isMiniMode,
+                sidebarVisible: viewModel.sidebarVisible
+            )
+        )
         .onOpenURL { url in
             self.handleIncomingURL(url)
         }
@@ -70,27 +84,8 @@ struct ContentView: View {
         }
         .onAppear {
             WindowTitleController.applyTitleToKeyWindow(deviceName: nil)
-            // Initialize column visibility based on sidebarVisible
-            columnVisibility = viewModel.sidebarVisible ? .all : .detailOnly
         }
-        .onChange(of: viewModel.isMiniMode) { isMini in
-            updateWindowForMiniMode(isMini)
-        }
-        .onChange(of: viewModel.sidebarVisible) { _, visible in
-            let target: NavigationSplitViewVisibility = visible ? .all : .detailOnly
-            if columnVisibility != target {
-                columnVisibility = target
-            }
-            adjustWindowWidthIfNeeded(forSidebarVisible: visible)
-        }
-        .onChange(of: columnVisibility) { _, newVisibility in
-            let isVisible = newVisibility != .detailOnly
-            if viewModel.sidebarVisible != isVisible {
-                viewModel.sidebarVisible = isVisible
-            }
-            adjustWindowWidthIfNeeded(forSidebarVisible: isVisible)
-        }
-        .onChange(of: viewModel.isKeyboardModeActive) { active in
+        .onChange(of: viewModel.isKeyboardModeActive) { _, active in
             isKeyboardFieldFocused = active
         }
         .sheet(isPresented: $viewModel.showPinPrompt) {
@@ -212,36 +207,53 @@ struct ContentView: View {
     }
 
     private var sidebarContent: some View {
-        List {
-            if !viewModel.pairedDevices.isEmpty {
-                DisclosureGroup(
-                    isExpanded: $pairedDevicesExpanded,
-                    content: {
-                        ForEach(viewModel.pairedDevices) { device in
-                            selectableRow(for: device)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                if !viewModel.pairedDevices.isEmpty {
+                    DisclosureGroup(
+                        isExpanded: $pairedDevicesExpanded,
+                        content: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(viewModel.pairedDevices) { device in
+                                    selectableRow(for: device)
+                                }
+                            }
+                            .padding(.top, 4)
+                        },
+                        label: {
+                            Text("Paired Devices")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .accessibilityHeading(.h2)
                         }
+                    )
+                }
+
+                DisclosureGroup(
+                    isExpanded: $discoveredDevicesExpanded,
+                    content: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(viewModel.unpairedDevices) { device in
+                                selectableRow(for: device)
+                            }
+                        }
+                        .padding(.top, 4)
                     },
                     label: {
-                        Text("Paired Devices")
+                        Text("Discovered Devices")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                             .accessibilityHeading(.h2)
                     }
                 )
-            }
 
-            DisclosureGroup(
-                isExpanded: $discoveredDevicesExpanded,
-                content: {
-                    ForEach(viewModel.unpairedDevices) { device in
-                        selectableRow(for: device)
-                    }
-                },
-                label: {
-                    Text("Discovered Devices")
-                        .accessibilityHeading(.h2)
-                }
-            )
+                Divider()
+                    .padding(.vertical, 4)
 
-            Section {
                 if viewModel.isLoading {
                     HStack {
                         Spacer()
@@ -249,21 +261,25 @@ struct ContentView: View {
                             .controlSize(.small)
                         Spacer()
                     }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                    .padding(.vertical, 4)
                 }
 
                 Button {
                     Task { await viewModel.refreshDevices() }
                 } label: {
                     Label("Refresh Device List", systemImage: "arrow.clockwise")
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
-                .listRowInsets(EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
         }
-        .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 300)
+        .background(SidebarVisualEffectBackground())
         .refreshable {
             await viewModel.refreshDevices()
         }
@@ -361,7 +377,14 @@ struct ContentView: View {
     }
 
     private var miniContent: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
+            if let deviceName = viewModel.selectedDevice?.name {
+                Text(deviceName)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
             if viewModel.isKeyboardModeActive {
                 HStack(spacing: 4) {
                     TextField(
@@ -391,23 +414,30 @@ struct ContentView: View {
             miniCommandGrid
             miniPowerPanel
         }
-        .frame(maxWidth: 200, maxHeight: 300)
-        .padding()
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.9))
-        .gesture(
-            DragGesture()
-                .onChanged { value in
-                    // Handle window dragging
-                    if let window = NSApplication.shared.keyWindow {
-                        let currentLocation = window.frame.origin
-                        let newOrigin = CGPoint(
-                            x: currentLocation.x + value.translation.width,
-                            y: currentLocation.y - value.translation.height
-                        )
-                        window.setFrameOrigin(newOrigin)
-                    }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(minWidth: 196, minHeight: 290)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    viewModel.alwaysOnTop.toggle()
+                } label: {
+                    Image(systemName: viewModel.alwaysOnTop ? "pin.fill" : "pin")
                 }
-        )
+                .help(viewModel.alwaysOnTop ? "Disable Always on Top" : "Always on Top")
+                .accessibilityLabel(viewModel.alwaysOnTop ? "Disable Always on Top" : "Always on Top")
+
+                Button {
+                    viewModel.isMiniMode = false
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                }
+                .help("Exit Compact Mode")
+                .accessibilityLabel("Exit Compact Mode")
+            }
+        }
     }
 
     private func selectableRow(for device: BridgeDevice) -> some View {
@@ -421,6 +451,8 @@ struct ContentView: View {
                     HStack(alignment: .center, spacing: 6) {
                         Text(device.name)
                             .font(.headline)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                         if viewModel.showDevicePowerState, let powerState = device.powerState {
                             Image(systemName: powerState == .on ? "power" : "poweroff")
                                 .foregroundStyle(powerState == .on ? .green : .secondary)
@@ -431,18 +463,22 @@ struct ContentView: View {
                         Text(device.address)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
 
                 if isSelected, supportsCompanion {
                     Button(action: {
                         viewModel.pairDevice(protocolName: "Companion")
                     }) {
                         Text(isPaired ? "Re-pair" : "Pair Device")
+                            .lineLimit(1)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .fixedSize()
                     .accessibilityLabel("\(isPaired ? "Re-pair" : "Pair") device \(device.name)")
                 }
             }
@@ -461,8 +497,6 @@ struct ContentView: View {
                 viewModel.selectDevice(device)
             }
         }
-        .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
-        .listRowBackground(Color.clear)
         .contextMenu {
             if viewModel.shouldShowDeviceAddresses {
                 Text(device.address)
@@ -850,59 +884,6 @@ struct ContentView: View {
         .disabled(!viewModel.areControlsEnabled)
     }
 
-    private func adjustWindowWidthIfNeeded(forSidebarVisible isVisible: Bool) {
-        guard !viewModel.isMiniMode else { return }
-        guard lastAppliedSidebarVisibility != isVisible else { return }
-        lastAppliedSidebarVisibility = isVisible
-        guard let window = hostingWindow ?? NSApplication.shared.keyWindow else { return }
-        applyWindowConstraints(forSidebarVisible: isVisible, to: window, resizeWindow: true)
-    }
-
-    private func applyWindowConstraints(forSidebarVisible isVisible: Bool, to window: NSWindow, resizeWindow: Bool) {
-        let minSize = SidebarWindowSizing.minSize(sidebarVisible: isVisible)
-        window.minSize = minSize
-
-        if resizeWindow {
-            let newFrame = SidebarWindowSizing.targetFrame(
-                currentFrame: window.frame,
-                sidebarVisible: isVisible,
-                visibleScreenFrame: window.screen?.visibleFrame
-            )
-            if newFrame != window.frame {
-                window.setFrame(newFrame, display: true, animate: true)
-            }
-        } else if isVisible, window.frame.width < minSize.width {
-            var expanded = window.frame
-            expanded.size.width = minSize.width
-            if let screenFrame = window.screen?.visibleFrame, expanded.maxX > screenFrame.maxX {
-                expanded.origin.x = max(screenFrame.minX, screenFrame.maxX - expanded.width)
-            }
-            window.setFrame(expanded, display: true, animate: false)
-        }
-    }
-
-    private func updateWindowForMiniMode(_ isMini: Bool) {
-        guard let window = NSApplication.shared.keyWindow else { return }
-        
-        if isMini {
-            // Mini mode: semi-transparent, no title bar buttons, no title
-            window.styleMask = [.borderless, .resizable]
-            window.backgroundColor = .clear
-            window.isOpaque = false
-            window.title = ""
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.minSize = NSSize(width: 180, height: 250)
-            window.maxSize = NSSize(width: 300, height: 400)
-            window.setContentSize(NSSize(width: 200, height: 300))
-            window.level = .floating
-        } else {
-            // Exit mini mode: close current window and open a new regular app window
-            window.close()
-            openWindow(id: "main")
-        }
-    }
-
     @ViewBuilder
     private var powerPanel: some View {
 #if DEBUG
@@ -1099,60 +1080,105 @@ protocol WindowTitleWritable: AnyObject {
 
 extension NSWindow: WindowTitleWritable {}
 
-enum SidebarWindowSizing {
-    static let sidebarWidth: CGFloat = 240
-    static let minDetailWidth: CGFloat = 340
-    static let minCombinedWidth: CGFloat = 580
-    static let minHeight: CGFloat = 480
-
-    static func minSize(sidebarVisible: Bool) -> NSSize {
-        NSSize(
-            width: sidebarVisible ? minCombinedWidth : minDetailWidth,
-            height: minHeight
-        )
+private struct SidebarVisualEffectBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
     }
 
-    static func targetFrame(
-        currentFrame: NSRect,
-        sidebarVisible: Bool,
-        visibleScreenFrame: NSRect?
-    ) -> NSRect {
-        var frame = currentFrame
-        if sidebarVisible {
-            var targetWidth = max(minCombinedWidth, currentFrame.width + sidebarWidth)
-            if let screenFrame = visibleScreenFrame {
-                targetWidth = min(targetWidth, screenFrame.width)
-                frame.size.width = targetWidth
-                if frame.maxX > screenFrame.maxX {
-                    frame.origin.x = max(screenFrame.minX, screenFrame.maxX - targetWidth)
-                }
-            } else {
-                frame.size.width = targetWidth
-            }
-        } else {
-            frame.size.width = max(minDetailWidth + 20, currentFrame.width - sidebarWidth)
-        }
-        return frame
-    }
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-private struct WindowAccessor: NSViewRepresentable {
-    let onResolve: (NSWindow) -> Void
+private struct WindowAppearanceAccessor: NSViewRepresentable {
+    let isFloating: Bool
+    let isMiniMode: Bool
+    let sidebarVisible: Bool
+
+    static let compactWindowSize = NSSize(width: 210, height: 320)
+    static let compactMinSize = NSSize(width: 196, height: 290)
+
+    final class Coordinator {
+        var lastMiniMode: Bool?
+        var savedNormalSize: NSSize?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        DispatchQueue.main.async {
-            if let window = view.window {
-                onResolve(window)
-            }
-        }
+        apply(to: view, coordinator: context.coordinator)
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        apply(to: nsView, coordinator: context.coordinator)
+    }
+
+    private func apply(to view: NSView, coordinator: Coordinator) {
+        let floating = isFloating
+        let mini = isMiniMode
+        let sidebar = sidebarVisible
+
         DispatchQueue.main.async {
-            if let window = nsView.window {
-                onResolve(window)
+            guard let window = view.window else { return }
+
+            let targetLevel: NSWindow.Level = floating ? .floating : .normal
+            if window.level != targetLevel {
+                window.level = targetLevel
+            }
+
+            if coordinator.lastMiniMode == mini {
+                return
+            }
+
+            let previousMini = coordinator.lastMiniMode
+            coordinator.lastMiniMode = mini
+
+            if mini {
+                if previousMini == false {
+                    coordinator.savedNormalSize = window.frame.size
+                }
+                window.isMovableByWindowBackground = true
+                window.minSize = Self.compactMinSize
+
+                let targetSize = Self.compactWindowSize
+                let newOriginY = window.frame.maxY - targetSize.height
+                let compactFrame = NSRect(
+                    origin: NSPoint(x: window.frame.origin.x, y: newOriginY),
+                    size: targetSize
+                )
+                window.setFrame(compactFrame, display: true, animate: previousMini != nil)
+            } else if previousMini == true {
+                window.isMovableByWindowBackground = false
+                let minWidth: CGFloat = sidebar ? 580 : 340
+                window.minSize = NSSize(width: minWidth, height: 480)
+
+                let baseSize = coordinator.savedNormalSize ?? NSSize(width: 800, height: 520)
+                let targetSize = NSSize(
+                    width: max(minWidth, baseSize.width),
+                    height: max(480, baseSize.height)
+                )
+                var restoredFrame = NSRect(
+                    origin: NSPoint(
+                        x: window.frame.origin.x,
+                        y: window.frame.maxY - targetSize.height
+                    ),
+                    size: targetSize
+                )
+                if let visibleFrame = window.screen?.visibleFrame {
+                    if restoredFrame.maxX > visibleFrame.maxX {
+                        restoredFrame.origin.x = max(visibleFrame.minX, visibleFrame.maxX - restoredFrame.width)
+                    }
+                    if restoredFrame.minY < visibleFrame.minY {
+                        restoredFrame.origin.y = visibleFrame.minY
+                    }
+                }
+                window.setFrame(restoredFrame, display: true, animate: true)
             }
         }
     }

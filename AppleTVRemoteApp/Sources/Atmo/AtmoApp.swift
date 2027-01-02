@@ -41,20 +41,21 @@ struct AtmoApp: App {
                         bridge.sidebarVisible.toggle()
                     }
                     .keyboardShortcut("s", modifiers: [.control, .command])
+                    .disabled(bridge.isMiniMode)
 
                     Button(bridge.statusBarVisible ? "Hide Status Bar" : "Show Status Bar") {
                         bridge.statusBarVisible.toggle()
                     }
                     .keyboardShortcut("/", modifiers: [.command])
+                    .disabled(bridge.isMiniMode)
 
                     Divider()
 
-                    // TODO: Mini Atmo feature - disabled until window restoration works properly
-                    // Toggle("Mini Atmo", isOn: Binding(
-                    //     get: { bridge.isMiniMode },
-                    //     set: { bridge.isMiniMode = $0 }
-                    // ))
-                    // .keyboardShortcut("m", modifiers: [.command, .option])
+                    Toggle("Compact Mode", isOn: $bridge.isMiniMode)
+                        .keyboardShortcut("m", modifiers: [.command, .option])
+
+                    Toggle("Always on Top", isOn: $bridge.alwaysOnTop)
+                        .keyboardShortcut("t", modifiers: [.control, .command])
                 }
             }
             CommandGroup(replacing: .windowSize) { }
