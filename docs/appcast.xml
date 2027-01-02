@@ -4,6 +4,31 @@
     <channel>
         <title>Atmo</title>
         <item>
+            <title>1.10.0</title>
+            <pubDate>Fri, 01 Jan 2027 21:38:20 -0500</pubDate>
+            <sparkle:version>1.10.0</sparkle:version>
+            <sparkle:shortVersionString>1.10.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description><![CDATA[<h2>Atmo 1.10.0</h2>
+<p>Atmo 1.10 adds Compact Mode and Always on Top for keeping a compact floating remote handy, and refines the sidebar show/hide animation.</p>
+
+<h3>New</h3>
+<ul>
+  <li><b>Compact Mode</b> — toggle <b>View › Compact Mode</b> (<code>⌥⌘M</code>) to shrink Atmo in-place into a compact remote window you can drag by its background, with quick toolbar buttons to pin Always on Top or expand back to your previous window size</li>
+  <li><b>Always on Top</b> — toggle <b>View › Always on Top</b> (<code>⌃⌘T</code>) to float Atmo above other windows; your preference is remembered across launches</li>
+</ul>
+
+<h3>Fixes &amp; Improvements</h3>
+<ul>
+  <li><b>Smooth Sidebar Show/Hide</b> — replaced the split-view sidebar with a fixed-width sliding <code>ScrollView</code> sidebar so text no longer jitters when showing or disappears when hiding, while keeping the window frame stable and allowing compact narrowing down to <code>340pt</code> when hidden</li>
+</ul>
+
+<p>Requires macOS 14 or later.</p>
+]]></description>
+            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.10.0/Atmo-1.10.0.zip" length="60416004" type="application/octet-stream" sparkle:edSignature="h+V0AfiXOMgorwZp1B0g7Wlj9LHa7VC4huydh2ppFH5gAzDy3djEfFghRXsPJZT5ql0C9hwt0195j9FKui0ODQ=="/>
+        </item>
+        <item>
             <title>1.9.2</title>
             <pubDate>Mon, 28 Dec 2026 18:54:13 -0500</pubDate>
             <sparkle:version>1.9.2</sparkle:version>
@@ -50,34 +75,6 @@
 <p>Requires macOS 14 or later.</p>
 ]]></description>
             <enclosure url="https://github.com/binoio/atmo/releases/download/v1.9.1/Atmo-1.9.1.zip" length="60390361" type="application/octet-stream" sparkle:edSignature="e1CvMvhY378zhdfHroblWZn7WVsZDmVFMqbHqNho4B4Pfw9oLoTX6YDrjVvIsb44WULccuFrK3MWv4HNUNQ+Bw=="/>
-        </item>
-        <item>
-            <title>1.9.0</title>
-            <pubDate>Mon, 28 Dec 2026 18:18:32 -0500</pubDate>
-            <sparkle:version>1.9.0</sparkle:version>
-            <sparkle:shortVersionString>1.9.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<h2>Atmo 1.9.0</h2>
-<p>Atmo 1.9 refreshes the Remote controls with native macOS SwiftUI buttons and SF Symbols, adds a bottom Status bar, organizes Settings into tabbed panels, and ensures controls stay disabled until a paired Apple TV is connected.</p>
-
-<h3>New</h3>
-<ul>
-  <li><b>Native Remote Controls</b> — redesigned Remote buttons using native SwiftUI button styles and SF Symbols, with Keyboard Input moved to its own icon-only button</li>
-  <li><b>Bottom Status Bar</b> — status messages (such as power state and connection status) now appear in a compact Status bar at the bottom of the window, with a <b>View › Hide/Show Status Bar</b> (<code>⌘/</code>) menu option</li>
-  <li><b>Tabbed Settings Window</b> — organized Settings into <b>General</b>, <b>Devices</b>, and <b>Network</b> panels</li>
-  <li><b>Collapse Sidebar on Open</b> — new General setting (enabled by default) that automatically collapses the sidebar on launch when at least one device is paired</li>
-</ul>
-
-<h3>Improvements &amp; Fixes</h3>
-<ul>
-  <li><b>View › Hide/Show Sidebar</b> now stays in sync with the current sidebar state, including when toggled from the toolbar</li>
-  <li><b>Connection Gating</b> — Remote buttons and their keyboard shortcuts remain disabled until a paired Apple TV is actively connected</li>
-</ul>
-
-<p>Requires macOS 14 or later.</p>
-]]></description>
-            <enclosure url="https://github.com/binoio/atmo/releases/download/v1.9.0/Atmo-1.9.0.zip" length="60394755" type="application/octet-stream" sparkle:edSignature="La33YjYyEShjFMLHSsmci9g2CNa8+Ncvq3cRfB4uepxWmNlpaZmngtbLGf1O60worAfAGQwxYk2DopakjbbsCA=="/>
         </item>
         <item>
             <title>1.5.0</title>
